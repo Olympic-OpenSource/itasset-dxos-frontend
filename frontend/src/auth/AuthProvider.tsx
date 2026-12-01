@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { KeycloakTokenParsed } from 'keycloak-js';
+import { envConfig } from '../config/env';
 import type { AppRole, AuthContextValue, UserProfile } from '../types/auth';
 import {
   assertKeycloakReachable,
@@ -17,6 +18,7 @@ import {
   initKeycloakOnce,
   resetKeycloakInit,
 } from './keycloak';
+import { extractRolesFromToken } from './permissions';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -50,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [roles] = useState<AppRole[]>([]);
+  const [roles, setRoles] = useState<AppRole[]>([]);
   const [authError, setAuthError] = useState<string | null>(null);
 
   const syncAuthState = useCallback(() => {
@@ -60,8 +62,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (authenticated) {
       setUser(mapTokenToUser(kc.tokenParsed));
+      setRoles(extractRolesFromToken(kc.tokenParsed, envConfig.keycloakClientId));
     } else {
       setUser(null);
+      setRoles([]);
     }
   }, []);
 
@@ -82,11 +86,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       kc.onAuthLogout = () => {
         setIsAuthenticated(false);
         setUser(null);
+        setRoles([]);
       };
       kc.onTokenExpired = () => {
         void ensureFreshToken(30).catch(() => {
           setIsAuthenticated(false);
           setUser(null);
+          setRoles([]);
           setAuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
         });
       };
@@ -95,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error: unknown) {
       setIsAuthenticated(false);
       setUser(null);
+      setRoles([]);
       setAuthError(formatKeycloakError(error));
     } finally {
       setIsLoading(false);
@@ -163,4 +170,3 @@ export function useAuth(): AuthContextValue {
   }
   return context;
 }
-
