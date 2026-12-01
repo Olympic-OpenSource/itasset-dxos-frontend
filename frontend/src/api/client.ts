@@ -71,7 +71,9 @@ apiClient.interceptors.response.use(
   },
 );
 
-function normalizeApiError(error: AxiosError<{ detail?: string; message?: string }>): ApiError {
+export function normalizeApiError(
+  error: AxiosError<{ detail?: string; message?: string }>,
+): ApiError {
   if (error.code === 'ECONNABORTED') {
     return {
       code: 'TIMEOUT',

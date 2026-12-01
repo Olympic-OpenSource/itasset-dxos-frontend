@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -51,8 +52,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [authError, setAuthError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
   const syncAuthState = useCallback(() => {
+    if (!mountedRef.current) {
+      return;
+    }
     const kc = getKeycloakInstance();
     const authenticated = Boolean(kc.authenticated);
     setIsAuthenticated(authenticated);
@@ -69,6 +74,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const runInitialization = useCallback(async () => {
     try {
       await initKeycloakOnce();
+      if (!mountedRef.current) {
+        return;
+      }
       const kc = getKeycloakInstance();
 
       kc.onAuthSuccess = () => {
@@ -78,24 +86,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         syncAuthState();
       };
       kc.onAuthError = () => {
+        if (!mountedRef.current) return;
         setIsAuthenticated(false);
         setUser(null);
         setRoles([]);
         setAuthError('Xác thực Keycloak thất bại. Vui lòng thử đăng nhập lại.');
       };
       kc.onAuthRefreshError = () => {
+        if (!mountedRef.current) return;
         setIsAuthenticated(false);
         setUser(null);
         setRoles([]);
         setAuthError('Phiên đăng nhập đã hết hạn và không thể làm mới token. Vui lòng đăng nhập lại.');
       };
       kc.onAuthLogout = () => {
+        if (!mountedRef.current) return;
         setIsAuthenticated(false);
         setUser(null);
         setRoles([]);
       };
       kc.onTokenExpired = () => {
         void ensureFreshToken(30).catch(() => {
+          if (!mountedRef.current) return;
           setIsAuthenticated(false);
           setUser(null);
           setRoles([]);
@@ -105,24 +117,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       syncAuthState();
     } catch (error: unknown) {
+      if (!mountedRef.current) {
+        return;
+      }
       setIsAuthenticated(false);
       setUser(null);
       setRoles([]);
       setAuthError(formatKeycloakError(error));
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [syncAuthState]);
 
   useEffect(() => {
-    let active = true;
-    void (async () => {
-      if (active) {
-        await runInitialization();
-      }
-    })();
+    mountedRef.current = true;
+    void runInitialization();
     return () => {
-      active = false;
+      mountedRef.current = false;
     };
   }, [runInitialization]);
 

@@ -27,6 +27,7 @@ const SPACE_ICONS: Record<NavSpaceCode, LucideIcon> = {
 interface SidebarProps {
   collapsed: boolean;
   mobileOpen: boolean;
+  isAuthenticated: boolean;
   user: UserProfile | null;
   roles: readonly AppRole[];
   navItems: readonly NavItemConfig[];
@@ -37,6 +38,7 @@ interface SidebarProps {
 export function Sidebar({
   collapsed,
   mobileOpen,
+  isAuthenticated,
   user,
   roles,
   navItems,
@@ -146,14 +148,22 @@ export function Sidebar({
       {/* Session status footer */}
       <div className="border-t border-[var(--color-border)] p-3">
         <div
-          className={`flex items-center gap-2.5 rounded-lg bg-[var(--color-success-soft)] px-3 py-2 text-xs text-[var(--color-success)] ${
-            collapsed ? 'justify-center' : ''
-          }`}
+          className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs ${
+            isAuthenticated
+              ? 'bg-[var(--color-success-soft)] text-[var(--color-success)]'
+              : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]'
+          } ${collapsed ? 'justify-center' : ''}`}
         >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--color-success)]" />
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              isAuthenticated ? 'bg-[var(--color-success)]' : 'bg-[var(--color-text-muted)]'
+            }`}
+          />
           {!collapsed && (
             <div className="min-w-0">
-              <p className="truncate font-semibold">SSO Đã xác thực</p>
+              <p className="truncate font-semibold">
+                {isAuthenticated ? 'SSO Đã xác thực' : 'Chưa xác thực'}
+              </p>
               <p className="truncate text-[11px] opacity-85">Keycloak OIDC • PKCE</p>
             </div>
           )}

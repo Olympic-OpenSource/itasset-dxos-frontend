@@ -8,7 +8,7 @@ import { Sidebar } from '../components/layout/Sidebar';
 import { NAVIGATION_ITEMS } from '../config/navigation';
 
 export function MainLayout() {
-  const { user, roles, logout } = useAuth();
+  const { isAuthenticated, user, roles, logout } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -19,6 +19,7 @@ export function MainLayout() {
       <Sidebar
         collapsed={sidebarCollapsed}
         mobileOpen={mobileMenuOpen}
+        isAuthenticated={isAuthenticated}
         user={user}
         roles={roles}
         navItems={visibleItems}
