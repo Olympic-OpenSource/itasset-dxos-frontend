@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ArrowRight, CheckCircle2, Globe, Shield } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../auth/AuthProvider';
+import { useAuth } from '../../auth/useAuth';
 import { hasAnyRole, ROLE_LABELS } from '../../auth/permissions';
 import { PageHeader } from '../../components/common/PageHeader';
 import { RoleBadge } from '../../components/common/RoleBadge';

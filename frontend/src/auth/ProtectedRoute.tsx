@@ -5,7 +5,7 @@ import { LoadingScreen } from '../components/feedback/LoadingScreen';
 import { ForbiddenPage } from '../pages/Forbidden/ForbiddenPage';
 import { LoginPage } from '../pages/Login/LoginPage';
 import type { AppRole } from '../types/auth';
-import { useAuth } from './AuthProvider';
+import { useAuth } from './useAuth';
 import { hasAnyRole } from './permissions';
 
 interface ProtectedRouteProps {

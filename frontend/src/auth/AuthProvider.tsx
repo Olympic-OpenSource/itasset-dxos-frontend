@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
@@ -19,8 +17,7 @@ import {
   resetKeycloakInit,
 } from './keycloak';
 import { extractRolesFromToken } from './permissions';
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext } from './useAuth';
 
 function mapTokenToUser(tokenParsed: KeycloakTokenParsed | undefined): UserProfile | null {
   if (!tokenParsed) {
@@ -69,10 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const initialize = useCallback(async () => {
-    setIsLoading(true);
-    setAuthError(null);
-
+  const runInitialization = useCallback(async () => {
     try {
       await initKeycloakOnce();
       const kc = getKeycloakInstance();
@@ -82,6 +76,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
       kc.onAuthRefreshSuccess = () => {
         syncAuthState();
+      };
+      kc.onAuthError = () => {
+        setIsAuthenticated(false);
+        setUser(null);
+        setRoles([]);
+        setAuthError('Xác thực Keycloak thất bại. Vui lòng thử đăng nhập lại.');
+      };
+      kc.onAuthRefreshError = () => {
+        setIsAuthenticated(false);
+        setUser(null);
+        setRoles([]);
+        setAuthError('Phiên đăng nhập đã hết hạn và không thể làm mới token. Vui lòng đăng nhập lại.');
       };
       kc.onAuthLogout = () => {
         setIsAuthenticated(false);
@@ -109,8 +115,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [syncAuthState]);
 
   useEffect(() => {
-    void initialize();
-  }, [initialize]);
+    let active = true;
+    void (async () => {
+      if (active) {
+        await runInitialization();
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [runInitialization]);
 
   const login = useCallback(async () => {
     setAuthError(null);
@@ -133,9 +147,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const retryInit = useCallback(async () => {
+    setIsLoading(true);
+    setAuthError(null);
     resetKeycloakInit();
-    await initialize();
-  }, [initialize]);
+    await runInitialization();
+  }, [runInitialization]);
 
   const getAccessToken = useCallback(async () => {
     try {
@@ -161,12 +177,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth phải được sử dụng bên trong AuthProvider');
-  }
-  return context;
 }

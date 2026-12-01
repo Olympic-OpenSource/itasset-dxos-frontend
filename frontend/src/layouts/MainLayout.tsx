@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth } from '../auth/useAuth';
 import { hasAnyRole } from '../auth/permissions';
 import { Header } from '../components/layout/Header';
 import { Sidebar } from '../components/layout/Sidebar';

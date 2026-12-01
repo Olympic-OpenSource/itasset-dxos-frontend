@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Lock, LogIn, ShieldCheck } from 'lucide-react';
-import { useAuth } from '../../auth/AuthProvider';
+import { useAuth } from '../../auth/useAuth';
 import { envConfig } from '../../config/env';
 
 export function LoginPage() {
