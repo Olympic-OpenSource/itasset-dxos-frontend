@@ -89,9 +89,10 @@ export function AuditLedger() {
       const matchesAction = actionFilter === 'ALL' || ev.action === actionFilter;
       const matchesQuery =
         q.length === 0 ||
-        ev.actor.toLowerCase().includes(q) ||
+        ev.actor_username.toLowerCase().includes(q) ||
         ev.action.toLowerCase().includes(q) ||
-        ev.resource.toLowerCase().includes(q) ||
+        ev.entity_type.toLowerCase().includes(q) ||
+        ev.entity_id.toLowerCase().includes(q) ||
         ev.current_hash.toLowerCase().includes(q);
       return matchesAction && matchesQuery;
     });
@@ -147,11 +148,7 @@ export function AuditLedger() {
             <p className="font-bold">Hợp lệ 100% (Verified)</p>
             <p className="mt-0.5 text-xs">
               {verifyResult.message ||
-                `Chuỗi băm SHA-256 toàn vẹn${
-                  typeof verifyResult.total_records === 'number'
-                    ? ` (${verifyResult.verified_records ?? verifyResult.total_records}/${verifyResult.total_records} bản ghi khớp)`
-                    : ''
-                }.`}
+                `Chuỗi băm SHA-256 toàn vẹn (${verifyResult.total_records} bản ghi khớp).`}
             </p>
           </div>
         </div>
@@ -166,8 +163,10 @@ export function AuditLedger() {
           <div>
             <p className="font-bold">Cảnh báo: Chuỗi băm SHA-256 không hợp lệ</p>
             <p className="mt-0.5 text-xs">
-              {verifyResult.reason || verifyResult.message || 'Phát hiện sai lệch dữ liệu trong sổ cái.'}
-              {verifyResult.broken_at_id ? ` (Vị trí lỗi: ${verifyResult.broken_at_id})` : ''}
+              {verifyResult.message || 'Phát hiện sai lệch dữ liệu trong sổ cái kiểm toán.'}
+              {verifyResult.broken_ids && verifyResult.broken_ids.length > 0
+                ? ` (Bản ghi lỗi: ${verifyResult.broken_ids.join(', ')})`
+                : ''}
             </p>
           </div>
         </div>
@@ -191,7 +190,7 @@ export function AuditLedger() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo actor, tài nguyên, hash..."
+            placeholder="Tìm theo actor, entity, hash..."
             className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
           />
         </div>
@@ -246,8 +245,7 @@ export function AuditLedger() {
                   <th className="py-3 pr-4">Thời gian</th>
                   <th className="py-3 pr-4">Actor</th>
                   <th className="py-3 pr-4">Hành động</th>
-                  <th className="py-3 pr-4">Tài nguyên</th>
-                  <th className="py-3 pr-4">Kết quả</th>
+                  <th className="py-3 pr-4">Đối tượng</th>
                   <th className="py-3 pr-4">SHA-256 Hash</th>
                   <th className="py-3 text-right">Chi tiết</th>
                 </tr>
@@ -256,19 +254,16 @@ export function AuditLedger() {
                 {filteredEvents.map((ev) => (
                   <tr key={ev.id} className="hover:bg-[var(--color-surface-muted)]/40">
                     <td className="py-3 pr-4 text-xs text-[var(--color-text-secondary)]">
-                      {formatDateTime(ev.timestamp)}
+                      {formatDateTime(ev.created_at)}
                     </td>
                     <td className="py-3 pr-4 text-xs font-medium text-[var(--color-text)]">
-                      {ev.actor}
+                      {ev.actor_username}
                     </td>
                     <td className="py-3 pr-4 font-mono text-xs text-[var(--color-primary)]">
                       {ev.action}
                     </td>
                     <td className="py-3 pr-4 text-xs text-[var(--color-text-secondary)]">
-                      {ev.resource}
-                    </td>
-                    <td className="py-3 pr-4 text-xs font-medium text-[var(--color-text)]">
-                      {ev.result}
+                      {ev.entity_type}: {ev.entity_id}
                     </td>
                     <td className="py-3 pr-4 font-mono text-xs text-[var(--color-text-muted)]">
                       {shortenHash(ev.current_hash)}
@@ -328,11 +323,11 @@ export function AuditLedger() {
                   </dd>
                 </div>
               )}
-              {selectedEvent.metadata && (
+              {selectedEvent.payload && (
                 <div>
-                  <dt className="font-medium text-[var(--color-text-muted)]">Metadata</dt>
+                  <dt className="font-medium text-[var(--color-text-muted)]">Payload</dt>
                   <dd className="mt-0.5 overflow-x-auto rounded bg-[var(--color-surface-muted)] p-2 font-mono text-[var(--color-text)]">
-                    {JSON.stringify(selectedEvent.metadata, null, 2)}
+                    {JSON.stringify(selectedEvent.payload, null, 2)}
                   </dd>
                 </div>
               )}

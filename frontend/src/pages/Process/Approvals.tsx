@@ -11,18 +11,16 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchApprovalRequests, submitRequestDecision } from '../../api/processAudit';
-import type { ApiError, ApprovalRequestItem } from '../../api/types';
+import type { ApiError, ResourceRequestItem } from '../../api/types';
 import { hasAnyRole } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
 
-function formatSpecs(specs: ApprovalRequestItem['specs']): string {
+function formatSpecs(specs: ResourceRequestItem['requested_specs']): string {
   if (!specs) return '—';
-  if (typeof specs === 'string') return specs;
   const parts: string[] = [];
+  if (typeof specs.asset_name === 'string') parts.push(specs.asset_name);
   if (typeof specs.cpu === 'number') parts.push(`${specs.cpu} vCPU`);
-  if (typeof specs.ram_mb === 'number') parts.push(`${specs.ram_mb} MB RAM`);
-  if (typeof specs.package_name === 'string') parts.push(specs.package_name);
-  if (typeof specs.plan === 'string') parts.push(specs.plan);
+  if (typeof specs.memory_mb === 'number') parts.push(`${specs.memory_mb} MB RAM`);
   return parts.length > 0 ? parts.join(' • ') : JSON.stringify(specs);
 }
 
@@ -35,9 +33,13 @@ function getStatusBadge(status: string): { label: string; className: string } {
         className: 'bg-[var(--color-warning-soft)] text-[var(--color-warning)] border-amber-200',
       };
     case 'APPROVED':
+      return {
+        label: 'Đã duyệt',
+        className: 'bg-blue-50 text-blue-700 border-blue-200',
+      };
     case 'PROVISIONED':
       return {
-        label: upper === 'APPROVED' ? 'Đã duyệt' : 'Đã cấp phát',
+        label: 'Đã cấp phát',
         className: 'bg-[var(--color-success-soft)] text-[var(--color-success)] border-emerald-200',
       };
     case 'REJECTED':
@@ -55,7 +57,7 @@ export function Approvals() {
   const { roles } = useAuth();
   const canApprove = hasAnyRole(roles, ['Lead', 'IT_Admin']);
 
-  const [requests, setRequests] = useState<ApprovalRequestItem[]>([]);
+  const [requests, setRequests] = useState<ResourceRequestItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -65,8 +67,9 @@ export function Approvals() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
 
-  const [selectedRequest, setSelectedRequest] = useState<ApprovalRequestItem | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<ApprovalRequestItem | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<ResourceRequestItem | null>(null);
+  const [approveTarget, setApproveTarget] = useState<ResourceRequestItem | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<ResourceRequestItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectReasonError, setRejectReasonError] = useState<string | null>(null);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -99,26 +102,31 @@ export function Approvals() {
       const matchesStatus =
         statusFilter === 'ALL' || req.status.toUpperCase() === statusFilter.toUpperCase();
       const matchesType =
-        typeFilter === 'ALL' || req.resource_type.toLowerCase().includes(typeFilter);
+        typeFilter === 'ALL' || req.request_type.toLowerCase().includes(typeFilter);
       const matchesQuery =
         q.length === 0 ||
         req.id.toLowerCase().includes(q) ||
         (req.requester_name ?? '').toLowerCase().includes(q) ||
-        (req.department ?? '').toLowerCase().includes(q) ||
-        req.reason.toLowerCase().includes(q);
+        (req.requester_id ?? '').toLowerCase().includes(q) ||
+        (req.justification ?? '').toLowerCase().includes(q);
       return matchesStatus && matchesType && matchesQuery;
     });
   }, [requests, searchTerm, statusFilter, typeFilter]);
 
-  const handleApprove = async (item: ApprovalRequestItem) => {
-    if (!canApprove) return;
+  const handleConfirmApprove = async () => {
+    if (!approveTarget || !canApprove) return;
     setActionError(null);
     setActionSuccess(null);
-    setSubmittingId(item.id);
+    setSubmittingId(approveTarget.id);
     try {
-      const updated = await submitRequestDecision(item.id, { decision: 'APPROVE' });
-      setRequests((prev) => prev.map((r) => (r.id === item.id ? { ...r, ...updated } : r)));
-      setActionSuccess(`Đã phê duyệt yêu cầu ${item.id} (Trạng thái: ${updated.status}).`);
+      const updated = await submitRequestDecision(approveTarget.id, { action: 'APPROVE' });
+      setRequests((prev) =>
+        prev.map((r) => (r.id === approveTarget.id ? { ...r, ...updated } : r)),
+      );
+      setActionSuccess(
+        `Đã phê duyệt yêu cầu ${approveTarget.id} (Trạng thái: ${updated.status}).`,
+      );
+      setApproveTarget(null);
     } catch (err: unknown) {
       const apiErr = err as ApiError;
       setActionError(apiErr?.message ?? 'Không thể phê duyệt yêu cầu.');
@@ -140,10 +148,12 @@ export function Approvals() {
     setSubmittingId(rejectTarget.id);
     try {
       const updated = await submitRequestDecision(rejectTarget.id, {
-        decision: 'REJECT',
-        reason: rejectReason.trim(),
+        action: 'REJECT',
+        comment: rejectReason.trim(),
       });
-      setRequests((prev) => prev.map((r) => (r.id === rejectTarget.id ? { ...r, ...updated } : r)));
+      setRequests((prev) =>
+        prev.map((r) => (r.id === rejectTarget.id ? { ...r, ...updated } : r)),
+      );
       setActionSuccess(`Đã từ chối yêu cầu ${rejectTarget.id}.`);
       setRejectTarget(null);
       setRejectReason('');
@@ -186,7 +196,7 @@ export function Approvals() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo mã đơn, người gửi, phòng ban..."
+            placeholder="Tìm theo mã đơn, người gửi, lý do..."
             className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
           />
         </div>
@@ -218,7 +228,6 @@ export function Approvals() {
         </div>
       </div>
 
-      {/* Action Notifications */}
       {actionError && (
         <div
           role="alert"
@@ -239,7 +248,7 @@ export function Approvals() {
         </div>
       )}
 
-      {/* Content */}
+      {/* Table */}
       <div className="mt-5">
         {isLoading && (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-[var(--color-text-secondary)]">
@@ -282,7 +291,7 @@ export function Approvals() {
               <thead>
                 <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                   <th className="py-3 pr-4">Mã đơn</th>
-                  <th className="py-3 pr-4">Người gửi / Phòng ban</th>
+                  <th className="py-3 pr-4">Người gửi</th>
                   <th className="py-3 pr-4">Tài nguyên &amp; Cấu hình</th>
                   <th className="py-3 pr-4">Thời hạn</th>
                   <th className="py-3 pr-4">Chi phí dự kiến</th>
@@ -295,15 +304,17 @@ export function Approvals() {
                   const badge = getStatusBadge(req.status);
                   const isPending = req.status.toUpperCase() === 'PENDING';
                   const isBusy = submittingId === req.id;
+                  const ttlDays = req.requested_specs?.ttl_days;
+                  const estCost = req.requested_specs?.estimated_monthly_cost;
 
                   return (
                     <tr key={req.id} className="hover:bg-[var(--color-surface-muted)]/40">
                       <td className="py-3.5 pr-4 font-mono text-xs font-semibold text-[var(--color-text)]">
-                        {req.id}
+                        {req.id.slice(0, 12)}
                       </td>
                       <td className="py-3.5 pr-4">
                         <p className="font-medium text-[var(--color-text)]">
-                          {req.requester_name || req.requester_email || '—'}
+                          {req.requester_name || req.requester_id || '—'}
                         </p>
                         {req.department && (
                           <p className="text-xs text-[var(--color-text-muted)]">{req.department}</p>
@@ -311,17 +322,17 @@ export function Approvals() {
                       </td>
                       <td className="py-3.5 pr-4">
                         <p className="text-xs font-semibold text-[var(--color-text)]">
-                          {req.resource_type}
+                          {req.request_type}
                         </p>
                         <p className="font-mono text-xs text-[var(--color-text-secondary)]">
-                          {formatSpecs(req.specs)}
+                          {formatSpecs(req.requested_specs)}
                         </p>
                       </td>
                       <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {req.ttl_days} ngày
+                        {typeof ttlDays === 'number' ? `${ttlDays} ngày` : '—'}
                       </td>
                       <td className="py-3.5 pr-4 text-xs font-medium text-[var(--color-text)]">
-                        {req.estimated_cost ?? '—'}
+                        {typeof estCost === 'number' ? `$${estCost}/tháng` : '—'}
                       </td>
                       <td className="py-3.5 pr-4">
                         <span
@@ -346,7 +357,7 @@ export function Approvals() {
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void handleApprove(req)}
+                                onClick={() => setApproveTarget(req)}
                                 className="inline-flex items-center gap-1 rounded-md bg-[var(--color-success)] px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                               >
                                 <Check className="h-3.5 w-3.5" />
@@ -404,30 +415,60 @@ export function Approvals() {
               <div className="flex justify-between gap-4">
                 <dt className="text-[var(--color-text-muted)]">Người yêu cầu</dt>
                 <dd className="font-medium text-[var(--color-text)]">
-                  {selectedRequest.requester_name || selectedRequest.requester_email || '—'}
+                  {selectedRequest.requester_name || selectedRequest.requester_id || '—'}
                 </dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-[var(--color-text-muted)]">Phòng ban</dt>
-                <dd className="text-[var(--color-text)]">{selectedRequest.department || '—'}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-[var(--color-text-muted)]">Cấu hình</dt>
                 <dd className="font-mono text-xs text-[var(--color-text)]">
-                  {formatSpecs(selectedRequest.specs)}
+                  {formatSpecs(selectedRequest.requested_specs)}
                 </dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-[var(--color-text-muted)]">Thời hạn</dt>
-                <dd className="text-[var(--color-text)]">{selectedRequest.ttl_days} ngày</dd>
-              </div>
               <div>
-                <dt className="text-[var(--color-text-muted)]">Lý do</dt>
+                <dt className="text-[var(--color-text-muted)]">Lý do nghiệp vụ</dt>
                 <dd className="mt-1 rounded-lg bg-[var(--color-surface-muted)] p-3 text-xs text-[var(--color-text)]">
-                  {selectedRequest.reason}
+                  {selectedRequest.justification || '—'}
                 </dd>
               </div>
             </dl>
+          </div>
+        </div>
+      )}
+
+      {/* Approve Confirmation Dialog */}
+      {approveTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="approve-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-lg">
+            <h3 id="approve-dialog-title" className="text-base font-semibold text-[var(--color-text)]">
+              Xác nhận phê duyệt yêu cầu {approveTarget.id}
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
+              Sau khi phê duyệt, Backend sẽ ghi nhận vào sổ cái SHA-256 và phát sự kiện tới n8n / Provisioner.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={submittingId === approveTarget.id}
+                onClick={() => setApproveTarget(null)}
+                className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={submittingId === approveTarget.id}
+                onClick={() => void handleConfirmApprove()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-success)] px-4 py-1.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                {submittingId === approveTarget.id && <Loader2 className="h-4 w-4 animate-spin" />}
+                Xác nhận Approve
+              </button>
+            </div>
           </div>
         </div>
       )}

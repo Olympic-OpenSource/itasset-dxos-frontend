@@ -2,13 +2,13 @@
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
 import type {
-  ApprovalRequestItem,
   AuditEventItem,
   AuditVerifyResponse,
   EmployeeItem,
   OffboardEmployeePayload,
   OffboardEmployeeResponse,
   RequestDecisionPayload,
+  ResourceRequestItem,
 } from './types';
 
 function unwrapList<T>(data: T[] | { items?: T[]; data?: T[] }): T[] {
@@ -24,9 +24,9 @@ function unwrapList<T>(data: T[] | { items?: T[]; data?: T[] }): T[] {
   return [];
 }
 
-export async function fetchApprovalRequests(): Promise<ApprovalRequestItem[]> {
+export async function fetchApprovalRequests(): Promise<ResourceRequestItem[]> {
   const response = await apiClient.get<
-    ApprovalRequestItem[] | { items?: ApprovalRequestItem[]; data?: ApprovalRequestItem[] }
+    ResourceRequestItem[] | { items?: ResourceRequestItem[]; data?: ResourceRequestItem[] }
   >(API_ENDPOINTS.REQUESTS);
   return unwrapList(response.data);
 }
@@ -34,8 +34,8 @@ export async function fetchApprovalRequests(): Promise<ApprovalRequestItem[]> {
 export async function submitRequestDecision(
   requestId: string,
   payload: RequestDecisionPayload,
-): Promise<ApprovalRequestItem> {
-  const response = await apiClient.post<ApprovalRequestItem>(
+): Promise<ResourceRequestItem> {
+  const response = await apiClient.post<ResourceRequestItem>(
     API_ENDPOINTS.REQUEST_DECISION(requestId),
     payload,
   );
@@ -45,15 +45,16 @@ export async function submitRequestDecision(
 export async function fetchEmployees(): Promise<EmployeeItem[]> {
   const response = await apiClient.get<
     EmployeeItem[] | { items?: EmployeeItem[]; data?: EmployeeItem[] }
-  >(API_ENDPOINTS.HR_EMPLOYEES);
+  >(API_ENDPOINTS.USERS);
   return unwrapList(response.data);
 }
 
 export async function offboardEmployee(
+  userId: string,
   payload: OffboardEmployeePayload,
 ): Promise<OffboardEmployeeResponse> {
   const response = await apiClient.post<OffboardEmployeeResponse>(
-    API_ENDPOINTS.HR_OFFBOARD,
+    API_ENDPOINTS.HR_OFFBOARD(userId),
     payload,
   );
   return response.data;

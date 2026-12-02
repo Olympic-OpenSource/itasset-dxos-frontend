@@ -61,8 +61,9 @@ export function StaffOffboard() {
       (emp) =>
         emp.full_name.toLowerCase().includes(q) ||
         emp.email.toLowerCase().includes(q) ||
-        (emp.employee_code ?? '').toLowerCase().includes(q) ||
-        (emp.department ?? '').toLowerCase().includes(q),
+        (emp.username ?? '').toLowerCase().includes(q) ||
+        (emp.department_name ?? '').toLowerCase().includes(q) ||
+        (emp.department_code ?? '').toLowerCase().includes(q),
     );
   }, [employees, searchTerm]);
 
@@ -73,14 +74,15 @@ export function StaffOffboard() {
     setOffboardResult(null);
 
     try {
-      const result = await offboardEmployee({
-        user_id: confirmTarget.id,
-        reason: offboardReason.trim() || undefined,
+      const result = await offboardEmployee(confirmTarget.id, {
+        reason: offboardReason.trim() || 'HR Offboarding via ITAsset DX-OS Portal',
       });
 
       setEmployees((prev) =>
         prev.map((emp) =>
-          emp.id === confirmTarget.id ? { ...emp, status: result.status || 'Offboarded' } : emp,
+          emp.id === confirmTarget.id
+            ? { ...emp, is_active: false, status: result.status || 'Offboarded' }
+            : emp,
         ),
       );
       setOffboardResult(result);
@@ -125,7 +127,7 @@ export function StaffOffboard() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo tên, email, mã NV, phòng ban..."
+            placeholder="Tìm theo tên, email, username, phòng ban..."
             className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
           />
         </div>
@@ -162,6 +164,9 @@ export function StaffOffboard() {
                 )}
                 {typeof offboardResult.orphaned_assets_count === 'number' && (
                   <li>Tài sản chuyển ORPHANED: {offboardResult.orphaned_assets_count}</li>
+                )}
+                {offboardResult.webhook?.status && (
+                  <li>Webhook n8n / Chat: {offboardResult.webhook.status}</li>
                 )}
                 {offboardResult.message && <li>{offboardResult.message}</li>}
               </ul>
@@ -220,7 +225,8 @@ export function StaffOffboard() {
               </thead>
               <tbody className="divide-y divide-[var(--color-border)]">
                 {filteredEmployees.map((emp) => {
-                  const isOffboarded = emp.status.toLowerCase() === 'offboarded';
+                  const isOffboarded =
+                    emp.is_active === false || emp.status?.toLowerCase() === 'offboarded';
                   return (
                     <tr key={emp.id} className="hover:bg-[var(--color-surface-muted)]/40">
                       <td className="py-3.5 pr-4">
@@ -228,13 +234,13 @@ export function StaffOffboard() {
                         <p className="text-xs text-[var(--color-text-muted)]">{emp.email}</p>
                       </td>
                       <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {emp.department || '—'}
+                        {emp.department_name || emp.department_code || '—'}
                       </td>
                       <td className="py-3.5 pr-4 text-xs font-medium text-[var(--color-text)]">
                         {emp.role || '—'}
                       </td>
                       <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {emp.held_assets_count ?? emp.held_assets?.length ?? 0}
+                        {emp.active_asset_count ?? 0}
                       </td>
                       <td className="py-3.5 pr-4">
                         <span
@@ -244,7 +250,7 @@ export function StaffOffboard() {
                               : 'border-emerald-200 bg-[var(--color-success-soft)] text-[var(--color-success)]'
                           }`}
                         >
-                          {isOffboarded ? 'Offboarded' : emp.status}
+                          {isOffboarded ? 'Offboarded' : emp.status || 'Active'}
                         </span>
                       </td>
                       <td className="py-3.5 text-right">
@@ -315,11 +321,15 @@ export function StaffOffboard() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-[var(--color-text-muted)]">Phòng ban</dt>
-                <dd className="text-[var(--color-text)]">{detailTarget.department || '—'}</dd>
+                <dd className="text-[var(--color-text)]">
+                  {detailTarget.department_name || detailTarget.department_code || '—'}
+                </dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-[var(--color-text-muted)]">Trạng thái</dt>
-                <dd className="font-semibold text-[var(--color-text)]">{detailTarget.status}</dd>
+                <dd className="font-semibold text-[var(--color-text)]">
+                  {detailTarget.is_active === false ? 'Offboarded' : detailTarget.status || 'Active'}
+                </dd>
               </div>
             </dl>
           </div>
@@ -357,7 +367,7 @@ export function StaffOffboard() {
                 htmlFor="offboard-reason"
                 className="block text-xs font-medium text-[var(--color-text-secondary)]"
               >
-                Ghi chú / Lý do (tùy chọn)
+                Lý do Offboard
               </label>
               <input
                 id="offboard-reason"

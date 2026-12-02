@@ -34,27 +34,24 @@ function renderWithRoles(ui: React.ReactNode, roles: AppRole[]) {
   return render(<AuthContext.Provider value={authValue}>{ui}</AuthContext.Provider>);
 }
 
-describe('Approvals (Test A)', () => {
-  beforeEach(() => vi.clearAllMocks());
+describe('Approvals (Process [P])', () => {
+  beforeEach(() => vi.resetAllMocks());
 
-  it('allows Lead to approve a pending request and updates status from API response', async () => {
-    vi.mocked(processApi.fetchApprovalRequests).mockResolvedValueOnce([
+  it('allows Lead to confirm and approve a pending request', async () => {
+    vi.mocked(processApi.fetchApprovalRequests).mockResolvedValue([
       {
         id: 'REQ-101',
         requester_name: 'Nguyen Van A',
         department: 'Engineering',
-        resource_type: 'sandbox_container',
-        specs: { cpu: 0.5, ram_mb: 256 },
-        ttl_days: 7,
-        reason: 'Dev test',
+        request_type: 'sandbox',
+        requested_specs: { asset_name: 'eng-sb-01', cpu: 0.5, memory_mb: 256, ttl_days: 7 },
+        justification: 'Dev test',
         status: 'PENDING',
       },
     ]);
-    vi.mocked(processApi.submitRequestDecision).mockResolvedValueOnce({
+    vi.mocked(processApi.submitRequestDecision).mockResolvedValue({
       id: 'REQ-101',
-      resource_type: 'sandbox_container',
-      ttl_days: 7,
-      reason: 'Dev test',
+      request_type: 'sandbox',
       status: 'APPROVED',
     });
 
@@ -62,18 +59,20 @@ describe('Approvals (Test A)', () => {
 
     expect(await screen.findByText('REQ-101')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Approve/i }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Xác nhận phê duyệt yêu cầu REQ-101');
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận Approve/i }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Đã phê duyệt yêu cầu REQ-101');
+    expect(processApi.submitRequestDecision).toHaveBeenCalledWith('REQ-101', { action: 'APPROVE' });
     expect(screen.getAllByText('Đã duyệt').length).toBeGreaterThanOrEqual(2);
   });
 
   it('hides Approve/Reject buttons for Staff role', async () => {
-    vi.mocked(processApi.fetchApprovalRequests).mockResolvedValueOnce([
+    vi.mocked(processApi.fetchApprovalRequests).mockResolvedValue([
       {
         id: 'REQ-102',
-        resource_type: 'saas_license',
-        ttl_days: 14,
-        reason: 'Need Figma',
+        request_type: 'saas',
+        justification: 'Need Figma',
         status: 'PENDING',
       },
     ]);
@@ -86,22 +85,22 @@ describe('Approvals (Test A)', () => {
   });
 });
 
-describe('StaffOffboard (Test B)', () => {
-  beforeEach(() => vi.clearAllMocks());
+describe('StaffOffboard (Process [P])', () => {
+  beforeEach(() => vi.resetAllMocks());
 
-  it('requires confirmation dialog and updates employee to Offboarded after Backend response', async () => {
-    vi.mocked(processApi.fetchEmployees).mockResolvedValueOnce([
+  it('requires confirmation dialog and offboards employee via /hr/offboard/{user_id}', async () => {
+    vi.mocked(processApi.fetchEmployees).mockResolvedValue([
       {
         id: 'emp-01',
         full_name: 'Tran Van B',
         email: 'b@corp.vn',
-        department: 'Sales',
+        department_name: 'Sales',
         role: 'Staff',
-        status: 'ACTIVE',
-        held_assets_count: 2,
+        is_active: true,
+        active_asset_count: 2,
       },
     ]);
-    vi.mocked(processApi.offboardEmployee).mockResolvedValueOnce({
+    vi.mocked(processApi.offboardEmployee).mockResolvedValue({
       user_id: 'emp-01',
       status: 'Offboarded',
       keycloak_revoked: true,
@@ -120,15 +119,18 @@ describe('StaffOffboard (Test B)', () => {
     expect(statusBanner).toHaveTextContent('Offboarded');
     expect(statusBanner).toHaveTextContent('Đã vô hiệu hóa & thu hồi');
     expect(statusBanner).toHaveTextContent('Tài sản chuyển ORPHANED: 2');
+    expect(processApi.offboardEmployee).toHaveBeenCalledWith('emp-01', {
+      reason: 'HR Offboarding via ITAsset DX-OS Portal',
+    });
   });
 
   it('hides Offboard button for Lead role', async () => {
-    vi.mocked(processApi.fetchEmployees).mockResolvedValueOnce([
+    vi.mocked(processApi.fetchEmployees).mockResolvedValue([
       {
         id: 'emp-02',
         full_name: 'Le Thi C',
         email: 'c@corp.vn',
-        status: 'ACTIVE',
+        is_active: true,
       },
     ]);
 
@@ -138,25 +140,25 @@ describe('StaffOffboard (Test B)', () => {
   });
 });
 
-describe('AuditLedger (Test C)', () => {
+describe('AuditLedger (Audit [P])', () => {
   beforeEach(() => vi.resetAllMocks());
 
   it('shows Verified badge when /audit/verify returns valid: true', async () => {
     vi.mocked(processApi.fetchAuditTrail).mockResolvedValue([
       {
-        id: 'aud-1',
-        timestamp: '2026-12-02T10:00:00Z',
-        actor: 'admin01',
+        id: 1,
+        created_at: '2026-12-02T10:00:00Z',
+        actor_username: 'admin01',
         action: 'ASSET_APPROVED',
-        resource: 'REQ-101',
-        result: 'SUCCESS',
+        entity_type: 'asset_request',
+        entity_id: 'REQ-101',
         current_hash: 'abcdef1234567890abcdef1234567890',
       },
     ]);
     vi.mocked(processApi.verifyAuditChain).mockResolvedValue({
       valid: true,
       total_records: 1,
-      verified_records: 1,
+      broken_ids: [],
     });
 
     render(<AuditLedger />);
@@ -169,12 +171,12 @@ describe('AuditLedger (Test C)', () => {
     );
   });
 
-  it('shows red alert and never Verified when /audit/verify returns valid: false', async () => {
+  it('shows red alert with broken_ids when /audit/verify returns valid: false', async () => {
     vi.mocked(processApi.fetchAuditTrail).mockResolvedValue([]);
     vi.mocked(processApi.verifyAuditChain).mockResolvedValue({
       valid: false,
-      broken_at_id: 'aud-9',
-      reason: 'Hash mismatch detected',
+      total_records: 10,
+      broken_ids: [9],
     });
 
     render(<AuditLedger />);
@@ -186,7 +188,7 @@ describe('AuditLedger (Test C)', () => {
 
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
     expect(alert).toHaveTextContent('Cảnh báo: Chuỗi băm SHA-256 không hợp lệ');
-    expect(alert).toHaveTextContent('Hash mismatch detected');
+    expect(alert).toHaveTextContent('Bản ghi lỗi: 9');
     expect(screen.queryByText(/Hợp lệ 100% \(Verified\)/i)).not.toBeInTheDocument();
   });
 
