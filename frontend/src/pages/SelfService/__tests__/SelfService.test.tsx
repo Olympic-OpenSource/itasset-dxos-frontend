@@ -12,7 +12,7 @@ vi.mock('../../../api/selfService', () => ({
   createResourceRequest: vi.fn(),
 }));
 
-describe('MyAssets (Test A)', () => {
+describe('MyAssets (Self-service [H])', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -21,30 +21,30 @@ describe('MyAssets (Test A)', () => {
     vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValueOnce([
       {
         id: 'ast-1',
+        asset_tag: 'ENG-VM-01',
         name: 'sandbox-dev-01',
-        resource_type: 'sandbox_container',
-        specs: { cpu: 0.5, ram_mb: 256 },
-        status: 'ACTIVE',
-        granted_at: '2026-12-01T10:00:00Z',
-        expires_at: '2026-12-08T10:00:00Z',
+        asset_type: 'vm',
+        specs: { cpu: 0.5, memory_mb: 256, expires_at: '2026-12-08T10:00:00Z' },
+        status: 'PROVISIONED',
+        created_at: '2026-12-01T10:00:00Z',
       },
       {
         id: 'ast-2',
         name: 'GitLab Ultimate',
-        resource_type: 'saas_license',
+        asset_type: 'saas',
         specs: { plan: '1 Seat' },
         status: 'EXPIRING_SOON',
-        granted_at: '2026-11-01T10:00:00Z',
-        expires_at: '2026-12-03T10:00:00Z',
+        created_at: '2026-11-01T10:00:00Z',
       },
     ]);
 
     render(<MyAssets />);
 
     expect(await screen.findByText('sandbox-dev-01')).toBeInTheDocument();
+    expect(screen.getByText('ENG-VM-01')).toBeInTheDocument();
     expect(screen.getByText('GitLab Ultimate')).toBeInTheDocument();
     expect(screen.getByText('0.5 vCPU • 256 MB RAM')).toBeInTheDocument();
-    expect(screen.getByText('Đang hoạt động')).toBeInTheDocument();
+    expect(screen.getByText('Đã cấp phát (Provisioned)')).toBeInTheDocument();
     expect(screen.getByText('Sắp hết hạn')).toBeInTheDocument();
   });
 
@@ -58,21 +58,23 @@ describe('MyAssets (Test A)', () => {
 
     render(<MyAssets />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể kết nối tới API Gateway (APISIX).');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Không thể kết nối tới API Gateway (APISIX).',
+    );
   });
 });
 
-describe('RequestForm (Test B: 422 Poka-yoke & Test C: Valid Request)', () => {
+describe('RequestForm (Poka-yoke 422 & Valid Request)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('displays red 422 Poka-yoke alert and keeps form values for editing (Test B)', async () => {
+  it('displays red 422 Poka-yoke alert and retains form values for editing', async () => {
     const error422: ApiError = {
       code: 'VALIDATION_ERROR',
       status: 422,
-      message: 'Vượt hạn mức: tối đa 0.5 vCPU và thời hạn tối đa 14 ngày',
-      details: ['Vượt hạn mức: tối đa 0.5 vCPU và thời hạn tối đa 14 ngày'],
+      message: 'Poka-yoke: ttl_days must be > 0 and <= 14 days',
+      details: ['Poka-yoke: ttl_days must be > 0 and <= 14 days'],
     };
     vi.mocked(selfServiceApi.createResourceRequest).mockRejectedValueOnce(error422);
 
@@ -88,29 +90,25 @@ describe('RequestForm (Test B: 422 Poka-yoke & Test C: Valid Request)', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Yêu cầu bị từ chối bởi luật Poka-yoke (HTTP 422)');
-    expect(alert).toHaveTextContent('Vượt hạn mức: tối đa 0.5 vCPU và thời hạn tối đa 14 ngày');
-
-    // Form retains entered values so user can adjust and resubmit
+    expect(alert).toHaveTextContent('Poka-yoke: ttl_days must be > 0 and <= 14 days');
     expect(screen.getByLabelText(/Số vCPU/i)).toHaveValue(32);
     expect(screen.getByLabelText(/Thời hạn sử dụng/i)).toHaveValue(90);
     expect(screen.queryByText(/Đã gửi yêu cầu thành công/i)).not.toBeInTheDocument();
   });
 
-  it('submits valid request and shows Chờ phê duyệt status (Test C)', async () => {
+  it('submits valid payload matching Backend contract and shows Pending status', async () => {
     const onCreated = vi.fn();
     vi.mocked(selfServiceApi.createResourceRequest).mockResolvedValueOnce({
       id: 'REQ-2026-001',
-      resource_type: 'sandbox_container',
-      specs: { cpu: 0.5, ram_mb: 256 },
-      ttl_days: 7,
-      reason: 'Kiểm thử API Sprint 1',
       status: 'PENDING',
+      estimated_monthly_cost: 11.25,
+      webhook: { status: 'sent', http_status: 200 },
     });
 
     render(<RequestForm onRequestCreated={onCreated} />);
 
     fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
-      target: { value: 'Kiểm thử API Sprint 1' },
+      target: { value: 'Kiểm thử API Sprint 2' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
 
@@ -118,8 +116,16 @@ describe('RequestForm (Test B: 422 Poka-yoke & Test C: Valid Request)', () => {
     expect(statusBanner).toHaveTextContent('Đã gửi yêu cầu thành công');
     expect(statusBanner).toHaveTextContent('REQ-2026-001');
     expect(statusBanner).toHaveTextContent('Chờ phê duyệt');
+    expect(statusBanner).toHaveTextContent('sent');
 
     await waitFor(() => {
+      expect(selfServiceApi.createResourceRequest).toHaveBeenCalledWith({
+        asset_type: 'sandbox',
+        asset_name: 'eng-sandbox-01',
+        spec: { cpu: 0.5, memory_mb: 256 },
+        ttl_days: 7,
+        reason: 'Kiểm thử API Sprint 2',
+      });
       expect(onCreated).toHaveBeenCalledTimes(1);
     });
   });

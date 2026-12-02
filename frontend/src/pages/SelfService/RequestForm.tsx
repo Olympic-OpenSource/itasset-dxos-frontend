@@ -2,19 +2,24 @@
 import { AlertTriangle, CheckCircle2, Loader2, Send, ShieldAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { createResourceRequest } from '../../api/selfService';
-import type { ApiError, ResourceRequestItem, ResourceType } from '../../api/types';
+import type {
+  ApiError,
+  AssetRequestType,
+  CreateResourceRequestResponse,
+  ResourceRequestItem,
+} from '../../api/types';
 
 interface SandboxPreset {
   id: string;
   label: string;
   cpu: number;
-  ram_mb: number;
+  memory_mb: number;
 }
 
 const SANDBOX_PRESETS: readonly SandboxPreset[] = [
-  { id: 'micro', label: 'Sandbox Micro (0.5 vCPU • 256 MB RAM)', cpu: 0.5, ram_mb: 256 },
-  { id: 'standard', label: 'Sandbox Standard (1 vCPU • 512 MB RAM)', cpu: 1, ram_mb: 512 },
-  { id: 'custom', label: 'Tùy chỉnh thông số CPU / RAM', cpu: 0.5, ram_mb: 256 },
+  { id: 'micro', label: 'Sandbox Micro (0.5 vCPU • 256 MB RAM)', cpu: 0.5, memory_mb: 256 },
+  { id: 'standard', label: 'Sandbox Standard (1 vCPU • 512 MB RAM)', cpu: 1, memory_mb: 512 },
+  { id: 'custom', label: 'Tùy chỉnh thông số CPU / RAM', cpu: 0.5, memory_mb: 256 },
 ];
 
 const SAAS_PACKAGES = [
@@ -24,8 +29,9 @@ const SAAS_PACKAGES = [
 ] as const;
 
 interface FieldErrors {
+  asset_name?: string;
   cpu?: string;
-  ram_mb?: string;
+  memory_mb?: string;
   ttl_days?: string;
   reason?: string;
 }
@@ -35,10 +41,11 @@ interface RequestFormProps {
 }
 
 export function RequestForm({ onRequestCreated }: RequestFormProps) {
-  const [resourceType, setResourceType] = useState<ResourceType>('sandbox_container');
+  const [assetType, setAssetType] = useState<AssetRequestType>('sandbox');
+  const [assetName, setAssetName] = useState<string>('eng-sandbox-01');
   const [sandboxPreset, setSandboxPreset] = useState<string>('micro');
   const [cpu, setCpu] = useState<string>('0.5');
-  const [ramMb, setRamMb] = useState<string>('256');
+  const [memoryMb, setMemoryMb] = useState<string>('256');
   const [saasPackage, setSaasPackage] = useState<string>(SAAS_PACKAGES[0].label);
   const [ttlDays, setTtlDays] = useState<string>('7');
   const [reason, setReason] = useState<string>('');
@@ -46,14 +53,14 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<ApiError | null>(null);
-  const [successItem, setSuccessItem] = useState<ResourceRequestItem | null>(null);
+  const [successResponse, setSuccessResponse] = useState<CreateResourceRequestResponse | null>(null);
 
   const handlePresetChange = (presetId: string) => {
     setSandboxPreset(presetId);
     const found = SANDBOX_PRESETS.find((p) => p.id === presetId);
     if (found && presetId !== 'custom') {
       setCpu(String(found.cpu));
-      setRamMb(String(found.ram_mb));
+      setMemoryMb(String(found.memory_mb));
     }
   };
 
@@ -61,23 +68,27 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
     const errors: FieldErrors = {};
     const parsedTtl = Number(ttlDays);
 
+    if (assetType === 'sandbox' && assetName.trim().length < 2) {
+      errors.asset_name = 'Vui lòng nhập tên tài nguyên (tối thiểu 2 ký tự).';
+    }
+
     if (!Number.isFinite(parsedTtl) || parsedTtl <= 0 || !Number.isInteger(parsedTtl)) {
       errors.ttl_days = 'Thời hạn sử dụng phải là số nguyên dương (tính theo ngày).';
     }
 
-    if (resourceType === 'sandbox_container') {
+    if (assetType === 'sandbox') {
       const parsedCpu = Number(cpu);
-      const parsedRam = Number(ramMb);
+      const parsedRam = Number(memoryMb);
       if (!Number.isFinite(parsedCpu) || parsedCpu <= 0) {
         errors.cpu = 'Số vCPU phải lớn hơn 0.';
       }
       if (!Number.isFinite(parsedRam) || parsedRam <= 0) {
-        errors.ram_mb = 'Dung lượng RAM (MB) phải lớn hơn 0.';
+        errors.memory_mb = 'Dung lượng RAM (MB) phải lớn hơn 0.';
       }
     }
 
-    if (reason.trim().length < 3) {
-      errors.reason = 'Vui lòng nhập lý do xin cấp tài nguyên (tối thiểu 3 ký tự).';
+    if (reason.trim().length < 5) {
+      errors.reason = 'Vui lòng nhập lý do nghiệp vụ (tối thiểu 5 ký tự).';
     }
 
     setFieldErrors(errors);
@@ -87,7 +98,7 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setApiError(null);
-    setSuccessItem(null);
+    setSuccessResponse(null);
 
     if (!validate()) {
       return;
@@ -95,21 +106,36 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
 
     setIsSubmitting(true);
     try {
-      const specs =
-        resourceType === 'sandbox_container'
-          ? { cpu: Number(cpu), ram_mb: Number(ramMb) }
-          : { package_name: saasPackage };
+      const resolvedName = assetType === 'sandbox' ? assetName.trim() : saasPackage;
+      const spec =
+        assetType === 'sandbox'
+          ? { cpu: Number(cpu), memory_mb: Number(memoryMb) }
+          : { cpu: 0.5, memory_mb: 256 };
 
       const created = await createResourceRequest({
-        resource_type: resourceType,
-        specs,
+        asset_type: assetType,
+        asset_name: resolvedName,
+        spec,
         ttl_days: Number(ttlDays),
         reason: reason.trim(),
       });
 
-      setSuccessItem(created);
+      setSuccessResponse(created);
+      const createdItem: ResourceRequestItem = {
+        id: created.id,
+        request_type: assetType,
+        requested_specs: {
+          asset_name: resolvedName,
+          cpu: spec.cpu,
+          memory_mb: spec.memory_mb,
+          ttl_days: Number(ttlDays),
+          estimated_monthly_cost: created.estimated_monthly_cost,
+        },
+        justification: reason.trim(),
+        status: created.status,
+      };
       setReason('');
-      onRequestCreated?.(created);
+      onRequestCreated?.(createdItem);
     } catch (err: unknown) {
       const mapped = err as ApiError;
       setApiError({
@@ -185,7 +211,7 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
       )}
 
       {/* Success Banner */}
-      {successItem && (
+      {successResponse && (
         <div
           role="status"
           className="mt-5 rounded-lg border border-emerald-200 bg-[var(--color-success-soft)] p-4 text-[var(--color-success)]"
@@ -195,11 +221,19 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
             <div>
               <p className="text-sm font-semibold">Đã gửi yêu cầu thành công</p>
               <p className="mt-1 text-xs">
-                Mã đơn: <span className="font-mono font-semibold">{successItem.id}</span> • Trạng thái:{' '}
+                Mã đơn: <span className="font-mono font-semibold">{successResponse.id}</span> • Trạng thái:{' '}
                 <span className="font-semibold">
-                  {successItem.status === 'PENDING' ? 'Chờ phê duyệt' : successItem.status}
+                  {successResponse.status === 'PENDING' ? 'Chờ phê duyệt' : successResponse.status}
                 </span>
+                {typeof successResponse.estimated_monthly_cost === 'number' && (
+                  <> • Chi phí dự kiến: ${successResponse.estimated_monthly_cost}/tháng</>
+                )}
               </p>
+              {successResponse.webhook?.status && (
+                <p className="mt-1 text-xs">
+                  Chat / n8n Webhook: <span className="font-semibold">{successResponse.webhook.status}</span>
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -214,19 +248,19 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
           <div className="mt-2 grid grid-cols-2 gap-3">
             {(
               [
-                { value: 'sandbox_container', label: 'Sandbox Container' },
-                { value: 'saas_license', label: 'SaaS License' },
+                { value: 'sandbox', label: 'Sandbox Container' },
+                { value: 'saas', label: 'SaaS License' },
               ] as const
             ).map((option) => (
               <button
                 key={option.value}
                 type="button"
                 onClick={() => {
-                  setResourceType(option.value);
+                  setAssetType(option.value);
                   setFieldErrors({});
                 }}
                 className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${
-                  resourceType === option.value
+                  assetType === option.value
                     ? 'border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
                     : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]'
                 }`}
@@ -238,8 +272,28 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
         </div>
 
         {/* Specs / Package */}
-        {resourceType === 'sandbox_container' ? (
+        {assetType === 'sandbox' ? (
           <div className="space-y-3">
+            <div>
+              <label
+                htmlFor="asset-name-input"
+                className="block text-sm font-medium text-[var(--color-text)]"
+              >
+                Tên tài nguyên / Sandbox
+              </label>
+              <input
+                id="asset-name-input"
+                type="text"
+                value={assetName}
+                onChange={(e) => setAssetName(e.target.value)}
+                placeholder="Ví dụ: eng-sandbox-01"
+                className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+              />
+              {fieldErrors.asset_name && (
+                <p className="mt-1 text-xs text-[var(--color-danger)]">{fieldErrors.asset_name}</p>
+              )}
+            </div>
+
             <div>
               <label
                 htmlFor="sandbox-preset"
@@ -292,15 +346,15 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
                   type="number"
                   step="64"
                   min="64"
-                  value={ramMb}
+                  value={memoryMb}
                   onChange={(e) => {
-                    setRamMb(e.target.value);
+                    setMemoryMb(e.target.value);
                     setSandboxPreset('custom');
                   }}
                   className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                 />
-                {fieldErrors.ram_mb && (
-                  <p className="mt-1 text-xs text-[var(--color-danger)]">{fieldErrors.ram_mb}</p>
+                {fieldErrors.memory_mb && (
+                  <p className="mt-1 text-xs text-[var(--color-danger)]">{fieldErrors.memory_mb}</p>
                 )}
               </div>
             </div>
@@ -334,7 +388,7 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
             htmlFor="ttl-days"
             className="block text-sm font-medium text-[var(--color-text)]"
           >
-            Thời hạn sử dụng (ngày)
+            Thời hạn sử dụng (ngày, tối đa 14 ngày theo quy chế)
           </label>
           <input
             id="ttl-days"

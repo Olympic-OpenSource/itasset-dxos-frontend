@@ -4,6 +4,7 @@ import { API_ENDPOINTS } from './endpoints';
 import type {
   AssetItem,
   CreateResourceRequestPayload,
+  CreateResourceRequestResponse,
   ResourceRequestItem,
 } from './types';
 
@@ -36,7 +37,10 @@ export async function fetchMyRequests(): Promise<ResourceRequestItem[]> {
 
 export async function createResourceRequest(
   payload: CreateResourceRequestPayload,
-): Promise<ResourceRequestItem> {
-  const response = await apiClient.post<ResourceRequestItem>(API_ENDPOINTS.REQUESTS, payload);
+): Promise<CreateResourceRequestResponse> {
+  const response = await apiClient.post<CreateResourceRequestResponse>(
+    API_ENDPOINTS.REQUESTS,
+    payload,
+  );
   return response.data;
 }

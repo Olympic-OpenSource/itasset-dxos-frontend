@@ -13,7 +13,7 @@ function formatSpecs(specs: AssetItem['specs']): string {
   }
   const parts: string[] = [];
   if (typeof specs.cpu === 'number') parts.push(`${specs.cpu} vCPU`);
-  if (typeof specs.ram_mb === 'number') parts.push(`${specs.ram_mb} MB RAM`);
+  if (typeof specs.memory_mb === 'number') parts.push(`${specs.memory_mb} MB RAM`);
   if (typeof specs.package_name === 'string') parts.push(specs.package_name);
   if (typeof specs.plan === 'string') parts.push(specs.plan);
   return parts.length > 0 ? parts.join(' • ') : JSON.stringify(specs);
@@ -42,8 +42,13 @@ function getStatusBadgeStyle(status: string): { label: string; className: string
     case 'ACTIVE':
     case 'PROVISIONED':
       return {
-        label: normalized === 'ACTIVE' ? 'Đang hoạt động' : 'Đã cấp phát',
+        label: normalized === 'ACTIVE' ? 'Đang hoạt động' : 'Đã cấp phát (Provisioned)',
         className: 'bg-[var(--color-success-soft)] text-[var(--color-success)] border-emerald-200',
+      };
+    case 'AVAILABLE':
+      return {
+        label: 'Sẵn sàng',
+        className: 'bg-blue-50 text-blue-700 border-blue-200',
       };
     case 'EXPIRING_SOON':
       return {
@@ -58,7 +63,7 @@ function getStatusBadgeStyle(status: string): { label: string; className: string
     case 'REVOKED':
     case 'ORPHANED':
       return {
-        label: normalized === 'ORPHANED' ? 'Vô chủ (Orphaned)' : 'Đã thu hồi',
+        label: normalized === 'ORPHANED' ? 'Vô chủ (Orphaned)' : 'Đã thu hồi (Revoked)',
         className: 'bg-[var(--color-danger-soft)] text-[var(--color-danger)] border-red-200',
       };
     default:
@@ -69,8 +74,9 @@ function getStatusBadgeStyle(status: string): { label: string; className: string
   }
 }
 
-function isSandboxType(resourceType: string): boolean {
-  return resourceType.toLowerCase().includes('sandbox') || resourceType.toLowerCase().includes('container');
+function isSandboxType(assetType: string): boolean {
+  const lower = assetType.toLowerCase();
+  return lower.includes('sandbox') || lower.includes('container') || lower === 'vm';
 }
 
 export function MyAssets() {
@@ -78,7 +84,7 @@ export function MyAssets() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'sandbox_container' | 'saas_license'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'sandbox' | 'saas'>('ALL');
 
   const loadAssets = useCallback(async () => {
     setIsLoading(true);
@@ -107,13 +113,14 @@ export function MyAssets() {
     return assets.filter((asset) => {
       const matchesType =
         typeFilter === 'ALL' ||
-        (typeFilter === 'sandbox_container' && isSandboxType(asset.resource_type)) ||
-        (typeFilter === 'saas_license' && !isSandboxType(asset.resource_type));
+        (typeFilter === 'sandbox' && isSandboxType(asset.asset_type)) ||
+        (typeFilter === 'saas' && !isSandboxType(asset.asset_type));
 
       const matchesSearch =
         query.length === 0 ||
         asset.name.toLowerCase().includes(query) ||
-        asset.resource_type.toLowerCase().includes(query) ||
+        (asset.asset_tag ?? '').toLowerCase().includes(query) ||
+        asset.asset_type.toLowerCase().includes(query) ||
         asset.status.toLowerCase().includes(query);
 
       return matchesType && matchesSearch;
@@ -151,7 +158,7 @@ export function MyAssets() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo tên hoặc trạng thái..."
+            placeholder="Tìm theo tên, mã tài sản hoặc trạng thái..."
             className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
           />
         </div>
@@ -160,8 +167,8 @@ export function MyAssets() {
           {(
             [
               { value: 'ALL', label: 'Tất cả' },
-              { value: 'sandbox_container', label: 'Sandbox Container' },
-              { value: 'saas_license', label: 'SaaS License' },
+              { value: 'sandbox', label: 'Sandbox / VM' },
+              { value: 'saas', label: 'SaaS License' },
             ] as const
           ).map((tab) => (
             <button
@@ -230,7 +237,7 @@ export function MyAssets() {
 
         {!isLoading && !error && filteredAssets.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[660px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                   <th className="py-3 pr-4">Tài nguyên</th>
@@ -244,7 +251,12 @@ export function MyAssets() {
               <tbody className="divide-y divide-[var(--color-border)]">
                 {filteredAssets.map((asset) => {
                   const statusInfo = getStatusBadgeStyle(asset.status);
-                  const sandbox = isSandboxType(asset.resource_type);
+                  const sandbox = isSandboxType(asset.asset_type);
+                  const expiresAt =
+                    typeof asset.specs === 'object' && asset.specs !== null
+                      ? asset.specs.expires_at
+                      : undefined;
+
                   return (
                     <tr key={asset.id} className="hover:bg-[var(--color-surface-muted)]/40">
                       <td className="py-3.5 pr-4 font-medium text-[var(--color-text)]">
@@ -254,11 +266,18 @@ export function MyAssets() {
                           ) : (
                             <KeyRound className="h-4 w-4 shrink-0 text-[var(--color-warning)]" />
                           )}
-                          <span>{asset.name}</span>
+                          <div>
+                            <p>{asset.name}</p>
+                            {asset.asset_tag && (
+                              <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
+                                {asset.asset_tag}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {sandbox ? 'Sandbox Container' : 'SaaS License'}
+                        {asset.asset_type}
                       </td>
                       <td className="py-3.5 pr-4 font-mono text-xs text-[var(--color-text-secondary)]">
                         {formatSpecs(asset.specs)}
@@ -271,12 +290,12 @@ export function MyAssets() {
                         </span>
                       </td>
                       <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {formatDate(asset.granted_at)}
+                        {formatDate(asset.created_at)}
                       </td>
                       <td className="py-3.5 text-xs text-[var(--color-text-secondary)]">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-                          {formatDate(asset.expires_at)}
+                          {formatDate(expiresAt)}
                         </span>
                       </td>
                     </tr>
