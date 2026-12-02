@@ -2,10 +2,16 @@
 
 /**
  * Centralized API endpoint paths relative to VITE_API_BASE_URL (APISIX Gateway).
+ * Aligned with itasset-dxos-backend (app/main.py & docs/mock_responses.json).
  */
 export const API_ENDPOINTS = {
   HEALTH: '/health',
   ME: '/me',
   ASSETS: '/assets',
+  USERS: '/users',
   REQUESTS: '/requests',
+  REQUEST_DECISION: (id: string) => `/requests/${encodeURIComponent(id)}/decision`,
+  HR_OFFBOARD: (userId: string) => `/hr/offboard/${encodeURIComponent(userId)}`,
+  AUDIT_TRAIL: '/audit/trail',
+  AUDIT_VERIFY: '/audit/verify',
 } as const;

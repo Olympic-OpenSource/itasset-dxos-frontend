@@ -22,40 +22,135 @@ export interface HealthResponse {
   timestamp?: string;
 }
 
-export type ResourceType = 'sandbox_container' | 'saas_license';
+export type AssetRequestType = 'sandbox' | 'saas';
 
 export interface ResourceSpecs {
+  asset_name?: string;
   cpu?: number;
-  ram_mb?: number;
-  plan?: string;
+  memory_mb?: number;
+  ttl_days?: number;
+  estimated_monthly_cost?: number;
+  container_id?: string;
+  expires_at?: string;
   package_name?: string;
+  plan?: string;
   [key: string]: unknown;
 }
 
 export interface AssetItem {
   id: string;
+  asset_tag?: string;
   name: string;
-  resource_type: ResourceType | string;
-  specs?: string | ResourceSpecs | null;
+  asset_type: string;
   status: string;
-  granted_at?: string | null;
-  expires_at?: string | null;
-  owner_id?: string;
+  serial_or_external_id?: string | null;
+  department_id?: string | null;
+  assigned_to?: string | null;
+  specs?: ResourceSpecs | string | null;
+  monthly_cost?: number | null;
+  currency?: string;
+  purchased_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface CreateResourceRequestPayload {
-  resource_type: ResourceType;
-  specs: ResourceSpecs;
+  asset_type: AssetRequestType;
+  asset_name: string;
+  spec: {
+    cpu: number;
+    memory_mb: number;
+  };
   ttl_days: number;
   reason: string;
+}
+
+export interface CreateResourceRequestResponse {
+  id: string;
+  status: string;
+  estimated_monthly_cost?: number;
+  audit_hash?: string;
+  webhook?: {
+    status?: string;
+    http_status?: number;
+  };
 }
 
 export interface ResourceRequestItem {
   id: string;
-  resource_type: ResourceType | string;
-  specs?: string | ResourceSpecs | null;
-  ttl_days: number;
-  reason: string;
+  requester_id?: string;
+  requester_name?: string;
+  requester_email?: string;
+  department?: string;
+  department_id?: string;
+  asset_id?: string | null;
+  request_type: string;
+  requested_specs?: ResourceSpecs | null;
+  justification?: string;
   status: string;
+  approver_id?: string | null;
+  approved_at?: string | null;
   created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface RequestDecisionPayload {
+  action: 'APPROVE' | 'REJECT';
+  comment?: string;
+}
+
+export interface EmployeeItem {
+  id: string;
+  keycloak_sub?: string;
+  username?: string;
+  full_name: string;
+  email: string;
+  role?: string;
+  department_id?: string;
+  department_code?: string;
+  department_name?: string;
+  is_active?: boolean;
+  active_asset_count?: number;
+  status?: string;
+}
+
+export interface OffboardEmployeePayload {
+  reason: string;
+  effective_date?: string;
+}
+
+export interface OffboardEmployeeResponse {
+  user_id: string;
+  status: string;
+  keycloak_revoked?: boolean;
+  orphaned_assets_count?: number;
+  audit_hash?: string;
+  webhook?: {
+    status?: string;
+    http_status?: number;
+  };
+  message?: string;
+}
+
+export interface AuditEventItem {
+  id: number | string;
+  event_id?: string;
+  asset_id?: string | null;
+  actor_id?: string | null;
+  actor_username: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  payload?: Record<string, unknown> | null;
+  prev_hash?: string;
+  current_hash: string;
+  created_at: string;
+}
+
+export interface AuditVerifyResponse {
+  valid: boolean;
+  total_records: number;
+  broken_ids?: Array<number | string>;
+  last_hash?: string | null;
+  message?: string | null;
 }
