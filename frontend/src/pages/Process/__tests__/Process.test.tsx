@@ -67,6 +67,38 @@ describe('Approvals (Process [P])', () => {
     expect(screen.getAllByText('Đã duyệt').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('allows Lead to reject a pending request with comment and updates status', async () => {
+    vi.mocked(processApi.fetchApprovalRequests).mockResolvedValue([
+      {
+        id: 'REQ-103',
+        requester_name: 'Pham Van D',
+        request_type: 'sandbox',
+        justification: 'Temp test',
+        status: 'PENDING',
+      },
+    ]);
+    vi.mocked(processApi.submitRequestDecision).mockResolvedValue({
+      id: 'REQ-103',
+      request_type: 'sandbox',
+      status: 'REJECTED',
+    });
+
+    renderWithRoles(<Approvals />, ['Lead']);
+
+    expect(await screen.findByText('REQ-103')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Reject/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Nhập lý do từ chối/i), {
+      target: { value: 'Vượt ngân sách quý' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận Reject/i }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã từ chối yêu cầu REQ-103');
+    expect(processApi.submitRequestDecision).toHaveBeenCalledWith('REQ-103', {
+      action: 'REJECT',
+      comment: 'Vượt ngân sách quý',
+    });
+  });
+
   it('hides Approve/Reject buttons for Staff role', async () => {
     vi.mocked(processApi.fetchApprovalRequests).mockResolvedValue([
       {
@@ -137,6 +169,34 @@ describe('StaffOffboard (Process [P])', () => {
     renderWithRoles(<StaffOffboard />, ['Lead']);
     expect(await screen.findByText('Le Thi C')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Offboard nhân sự/i })).not.toBeInTheDocument();
+  });
+
+  it('does not mark employee Offboarded when API fails', async () => {
+    vi.mocked(processApi.fetchEmployees).mockResolvedValue([
+      {
+        id: 'emp-03',
+        full_name: 'Hoang Van E',
+        email: 'e@corp.vn',
+        is_active: true,
+        status: 'Active',
+      },
+    ]);
+    const err: ApiError = {
+      code: 'SERVER_ERROR',
+      status: 500,
+      message: 'Keycloak Admin API error',
+    };
+    vi.mocked(processApi.offboardEmployee).mockRejectedValue(err);
+
+    renderWithRoles(<StaffOffboard />, ['IT_Admin']);
+    expect(await screen.findByText('Hoang Van E')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Offboard nhân sự/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận Offboard/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Keycloak Admin API error');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeInTheDocument();
   });
 });
 

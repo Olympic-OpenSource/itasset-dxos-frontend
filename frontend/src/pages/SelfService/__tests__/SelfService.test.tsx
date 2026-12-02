@@ -64,35 +64,65 @@ describe('MyAssets (Self-service [H])', () => {
   });
 });
 
-describe('RequestForm (Poka-yoke 422 & Valid Request)', () => {
+describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each(['0', '-3', '2.5'])('blocks invalid TTL "%s" on client without calling API', async (badTtl) => {
+    render(<RequestForm />);
+
+    fireEvent.change(screen.getByLabelText(/Thời hạn sử dụng/i), { target: { value: badTtl } });
+    fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
+      target: { value: 'Kiểm thử validation TTL' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
+
+    expect(
+      await screen.findByText(/Thời hạn sử dụng phải là số nguyên dương/i),
+    ).toBeInTheDocument();
+    expect(selfServiceApi.createResourceRequest).not.toHaveBeenCalled();
+  });
+
+  it('blocks TTL > 14 days on client with inline field error', async () => {
+    render(<RequestForm />);
+
+    fireEvent.change(screen.getByLabelText(/Thời hạn sử dụng/i), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
+      target: { value: 'Xin cấp quá 14 ngày' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
+
+    expect(
+      await screen.findByText(/Thời hạn sử dụng tối đa là 14 ngày theo quy chế/i),
+    ).toBeInTheDocument();
+    expect(selfServiceApi.createResourceRequest).not.toHaveBeenCalled();
   });
 
   it('displays red 422 Poka-yoke alert and retains form values for editing', async () => {
     const error422: ApiError = {
       code: 'VALIDATION_ERROR',
       status: 422,
-      message: 'Poka-yoke: ttl_days must be > 0 and <= 14 days',
-      details: ['Poka-yoke: ttl_days must be > 0 and <= 14 days'],
+      message: 'Poka-yoke: spec.cpu must be > 0 and <= 4 vCPU',
+      details: ['Poka-yoke: spec.cpu must be > 0 and <= 4 vCPU'],
     };
     vi.mocked(selfServiceApi.createResourceRequest).mockRejectedValueOnce(error422);
 
     render(<RequestForm />);
 
     fireEvent.change(screen.getByLabelText(/Số vCPU/i), { target: { value: '32' } });
-    fireEvent.change(screen.getByLabelText(/Thời hạn sử dụng/i), { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText(/Thời hạn sử dụng/i), { target: { value: '7' } });
     fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
-      target: { value: 'Test quá hạn mức 32 CPU 90 ngày' },
+      target: { value: 'Test quá hạn mức 32 CPU' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Yêu cầu bị từ chối bởi luật Poka-yoke (HTTP 422)');
-    expect(alert).toHaveTextContent('Poka-yoke: ttl_days must be > 0 and <= 14 days');
+    expect(alert).toHaveTextContent('Poka-yoke: spec.cpu must be > 0 and <= 4 vCPU');
     expect(screen.getByLabelText(/Số vCPU/i)).toHaveValue(32);
-    expect(screen.getByLabelText(/Thời hạn sử dụng/i)).toHaveValue(90);
+    expect(screen.getByLabelText(/Thời hạn sử dụng/i)).toHaveValue(7);
     expect(screen.queryByText(/Đã gửi yêu cầu thành công/i)).not.toBeInTheDocument();
   });
 
