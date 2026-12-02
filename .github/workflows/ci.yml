@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+
+name: Frontend CI
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+      - "feat/**"
+      - "data/**"
+  pull_request:
+    branches:
+      - dev
+      - main
+
+jobs:
+  validate-frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20 (with npm cache)
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Set up Node.js 20 (without npm cache)
+        if: hashFiles('package-lock.json') == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build frontend or verify scaffold
+        run: |
+          if [ -f package.json ]; then
+            if [ -f package-lock.json ]; then
+              npm ci
+            else
+              npm install --no-audit --no-fund
+            fi
+            if node -e "const pkg = require('./package.json'); process.exit(pkg.scripts && pkg.scripts.build ? 0 : 1)"; then
+              npm run build
+            else
+              echo "Skipping build: no 'build' script found in package.json."
+            fi
+          else
+            echo "package.json not found; verifying scaffold structure..."
+            test -f .env.example
+            test -d bi/metabase
+            test -d integrations/chat-bot
+            echo "Verified .env.example, bi/metabase, and integrations/chat-bot."
+          fi
