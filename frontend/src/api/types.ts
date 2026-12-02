@@ -3,6 +3,7 @@
 export type ApiErrorCode =
   | 'UNAUTHENTICATED'
   | 'FORBIDDEN'
+  | 'VALIDATION_ERROR'
   | 'TIMEOUT'
   | 'NETWORK_ERROR'
   | 'SERVER_ERROR'
@@ -18,4 +19,32 @@ export interface HealthResponse {
   status: string;
   service?: string;
   timestamp?: string;
+}
+
+export interface FinOpsRecommendationItem {
+  id: string;
+  asset_id: string | null;
+  recommendation_type: string;
+  current_monthly_cost: number;
+  estimated_monthly_savings: number;
+  confidence_score?: number | null;
+  rationale: string;
+  ai_model?: string | null;
+  status: string;
+  created_at?: string | null;
+  resolved_at?: string | null;
+}
+
+export interface FinOpsStatusResponse {
+  online: boolean;
+  total_savings_usd: number;
+  items: FinOpsRecommendationItem[];
+}
+
+export interface FinOpsExecuteResponse {
+  recommendation_id: string;
+  status: string;
+  asset_id: string | null;
+  asset_status: string | null;
+  audit_hash: string;
 }

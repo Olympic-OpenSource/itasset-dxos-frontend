@@ -2,9 +2,11 @@
 
 /**
  * Centralized API endpoint paths relative to VITE_API_BASE_URL (APISIX Gateway).
- * Business endpoints for H-P-D-I will be added once Backend contracts are finalized.
  */
 export const API_ENDPOINTS = {
   HEALTH: '/health',
   ME: '/me',
+  FINOPS_STATUS: '/finops/status',
+  FINOPS_RECOMMENDATIONS: '/finops/recommendations',
+  FINOPS_EXECUTE: (recId: string) => `/finops/execute/${encodeURIComponent(recId)}`,
 } as const;
