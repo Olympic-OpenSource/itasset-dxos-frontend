@@ -36,7 +36,7 @@ function formatChatError(err: unknown): string {
     return 'Hệ thống đang vượt giới hạn tần suất (Rate Limit). Vui lòng thử lại sau ít giây.';
   }
   if (apiErr?.status === 503) {
-    return 'Dịch vụ Groq LLM hiện không khả dụng hoặc chưa cấu hình GROQ_API_KEY ở Backend.';
+    return 'Dịch vụ Groq LLM hiện không khả dụng hoặc chưa cấu hình khóa API Groq ở Backend.';
   }
   if (apiErr?.code === 'TIMEOUT') {
     return 'Yêu cầu tới FinOps Chatbot quá thời gian chờ. Vui lòng thử lại.';
