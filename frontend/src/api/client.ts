@@ -9,6 +9,17 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _isPublic?: boolean;
 }
 
+interface FastApiValidationItem {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
+export interface BackendErrorPayload {
+  detail?: string | FastApiValidationItem[];
+  message?: string;
+  reason?: string;
+}
+
 export const apiClient = axios.create({
   baseURL: envConfig.apiBaseUrl,
   timeout: 15_000,
@@ -47,7 +58,7 @@ apiClient.interceptors.request.use(
 
 apiClient.interceptors.response.use(
   (response) => response,
-  async (error: AxiosError<{ detail?: string; message?: string }>) => {
+  async (error: AxiosError<BackendErrorPayload>) => {
     const originalConfig = error.config as RetryableRequestConfig | undefined;
 
     if (error.response?.status === 401 && originalConfig && !originalConfig._retry) {
@@ -71,9 +82,42 @@ apiClient.interceptors.response.use(
   },
 );
 
-export function normalizeApiError(
-  error: AxiosError<{ detail?: string; message?: string }>,
-): ApiError {
+function extractValidationDetails(data?: BackendErrorPayload): string[] {
+  if (!data) {
+    return [];
+  }
+
+  if (typeof data.detail === 'string' && data.detail.trim().length > 0) {
+    return [data.detail.trim()];
+  }
+
+  if (Array.isArray(data.detail)) {
+    const messages = data.detail
+      .map((item) => {
+        if (!item || typeof item.msg !== 'string') {
+          return '';
+        }
+        const field =
+          Array.isArray(item.loc) && item.loc.length > 0
+            ? String(item.loc[item.loc.length - 1])
+            : '';
+        return field && field !== 'body' ? `${field}: ${item.msg}` : item.msg;
+      })
+      .filter((msg) => msg.length > 0);
+    if (messages.length > 0) {
+      return messages;
+    }
+  }
+
+  const fallback = data.reason ?? data.message;
+  if (typeof fallback === 'string' && fallback.trim().length > 0) {
+    return [fallback.trim()];
+  }
+
+  return [];
+}
+
+export function normalizeApiError(error: AxiosError<BackendErrorPayload>): ApiError {
   if (error.code === 'ECONNABORTED') {
     return {
       code: 'TIMEOUT',
@@ -91,7 +135,8 @@ export function normalizeApiError(
   }
 
   const { status, data } = error.response;
-  const serverMessage = data?.detail ?? data?.message;
+  const details = extractValidationDetails(data);
+  const serverMessage = details[0] ?? (typeof data?.message === 'string' ? data.message : undefined);
 
   if (status === 401) {
     return {
@@ -106,6 +151,18 @@ export function normalizeApiError(
       code: 'FORBIDDEN',
       status,
       message: serverMessage ?? 'Bạn không có quyền thực hiện thao tác này.',
+    };
+  }
+
+  if (status === 422) {
+    return {
+      code: 'VALIDATION_ERROR',
+      status,
+      message:
+        details.length > 0
+          ? details.join(' | ')
+          : 'Yêu cầu vi phạm ràng buộc kiểm tra (HTTP 422).',
+      details,
     };
   }
 
