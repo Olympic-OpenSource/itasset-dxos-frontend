@@ -48,3 +48,24 @@ export interface FinOpsExecuteResponse {
   asset_status: string | null;
   audit_hash: string;
 }
+
+export interface FinOpsChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface FinOpsChatRequestPayload {
+  message: string;
+  history: FinOpsChatMessage[];
+  context?: {
+    recommendation_id?: string | null;
+  };
+}
+
+export interface FinOpsChatResponse {
+  reply: string;
+  model?: string;
+  sources?: string[];
+  updated_at?: string;
+  tool_calls?: string[];
+}

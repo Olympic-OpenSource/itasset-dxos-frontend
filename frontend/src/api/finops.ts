@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
-import type { FinOpsExecuteResponse, FinOpsStatusResponse } from './types';
+import type {
+  FinOpsChatRequestPayload,
+  FinOpsChatResponse,
+  FinOpsExecuteResponse,
+  FinOpsStatusResponse,
+} from './types';
 
 export async function fetchFinOpsStatus(): Promise<FinOpsStatusResponse> {
   const response = await apiClient.get<FinOpsStatusResponse>(API_ENDPOINTS.FINOPS_STATUS);
@@ -19,5 +24,12 @@ export async function executeFinOpsRecommendation(recId: string): Promise<FinOps
   const response = await apiClient.post<FinOpsExecuteResponse>(
     API_ENDPOINTS.FINOPS_EXECUTE(recId),
   );
+  return response.data;
+}
+
+export async function sendFinOpsChatMessage(
+  payload: FinOpsChatRequestPayload,
+): Promise<FinOpsChatResponse> {
+  const response = await apiClient.post<FinOpsChatResponse>(API_ENDPOINTS.FINOPS_CHAT, payload);
   return response.data;
 }

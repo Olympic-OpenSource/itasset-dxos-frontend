@@ -9,4 +9,5 @@ export const API_ENDPOINTS = {
   FINOPS_STATUS: '/finops/status',
   FINOPS_RECOMMENDATIONS: '/finops/recommendations',
   FINOPS_EXECUTE: (recId: string) => `/finops/execute/${encodeURIComponent(recId)}`,
+  FINOPS_CHAT: '/finops/chat',
 } as const;
