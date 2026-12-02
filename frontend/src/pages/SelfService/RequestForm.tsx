@@ -22,6 +22,7 @@ const SANDBOX_PRESETS: readonly SandboxPreset[] = [
   { id: 'custom', label: 'Tùy chỉnh thông số CPU / RAM', cpu: 0.5, memory_mb: 256 },
 ];
 
+// Fallback presets until Backend exposes GET /api/v1/saas-catalog
 const SAAS_PACKAGES = [
   { id: 'gitlab-ultimate', label: 'GitLab Ultimate (1 Seat)' },
   { id: 'figma-pro', label: 'Figma Professional (1 Seat)' },
@@ -74,6 +75,8 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
 
     if (!Number.isFinite(parsedTtl) || parsedTtl <= 0 || !Number.isInteger(parsedTtl)) {
       errors.ttl_days = 'Thời hạn sử dụng phải là số nguyên dương (tính theo ngày).';
+    } else if (parsedTtl > 14) {
+      errors.ttl_days = 'Thời hạn sử dụng tối đa là 14 ngày theo quy chế.';
     }
 
     if (assetType === 'sandbox') {

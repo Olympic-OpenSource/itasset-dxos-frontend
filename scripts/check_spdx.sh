@@ -17,7 +17,7 @@ while IFS= read -r -d '' file; do
   fi
 done < <(
   find . \
-    \( -path './.git' -o -path './node_modules' -o -path './.venv' -o -path './.next' -o -path './dist' -o -path './build' -o -path './pgdata' -o -path './minio_data' -o -path './n8n_data' \) -prune \
+    \( -path '*/.git' -o -path '*/node_modules' -o -path '*/.venv' -o -path '*/.next' -o -path '*/dist' -o -path '*/build' -o -path '*/pgdata' -o -path '*/minio_data' -o -path '*/n8n_data' \) -prune \
     -o -type f \
     ! -name 'LICENSE' ! -name '.gitkeep' ! -name '*.json' ! -name '*.md' \
     \( -name '*.py' -o -name '*.sh' -o -name '*.ps1' -o -name '*.sql' -o -name '*.yml' -o -name '*.yaml' -o -name 'Dockerfile*' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.css' -o -name '*.vue' \) \
