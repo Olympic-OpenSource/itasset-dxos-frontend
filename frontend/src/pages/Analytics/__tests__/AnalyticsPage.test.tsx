@@ -2,7 +2,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as analyticsApi from '../../../api/analytics';
-import * as finopsApi from '../../../api/finops';
 import type { ApiError } from '../../../api/types';
 import { envConfig, sanitizeHttpUrl } from '../../../config/env';
 import { AnalyticsPage } from '../AnalyticsPage';
@@ -10,10 +9,7 @@ import { AnalyticsPage } from '../AnalyticsPage';
 vi.mock('../../../api/analytics', () => ({
   fetchAnalyticsAssets: vi.fn(),
   fetchAnalyticsUsers: vi.fn(),
-}));
-
-vi.mock('../../../api/finops', () => ({
-  fetchFinOpsRecommendations: vi.fn(),
+  fetchAnalyticsFinOpsRecommendations: vi.fn(),
 }));
 
 describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
@@ -90,7 +86,7 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
       },
     ]);
 
-    vi.mocked(finopsApi.fetchFinOpsRecommendations).mockResolvedValueOnce({
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
       online: true,
       total_savings_usd: 80,
       items: [
@@ -110,24 +106,24 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
 
     // Revoked VM ($500) must be excluded: 120.5 + 80 + 45 = $245.50 USD
     expect(await screen.findByText('$245.50 USD')).toBeInTheDocument();
-    expect(screen.getByText(/Trên 3 tài sản đang theo dõi/i)).toBeInTheDocument();
+    expect(screen.getByText(/TrĂªn 3 tĂ i sáº£n Ä‘ang theo dĂµi/i)).toBeInTheDocument();
 
     // Department breakdown
     expect(screen.getAllByText('Engineering').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Marketing').length).toBeGreaterThan(0);
 
     // Anomalies: 2 assets ($125.00 USD)
-    expect(screen.getByText('2 tài sản')).toBeInTheDocument();
+    expect(screen.getByText('2 tĂ i sáº£n')).toBeInTheDocument();
     expect(screen.getByText('Orphaned (Offboarded owner)')).toBeInTheDocument();
     expect(screen.getByText('Unassigned (Shadow IT)')).toBeInTheDocument();
 
     // Projected vs Actual: OPEN=$80, EXECUTED=0 -> honest unconfirmed message
-    expect(screen.getByText(/Dự kiến: \$80\.00 USD \(1\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Chưa có dữ liệu tiết kiệm thực tế xác nhận/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dá»± kiáº¿n: \$80\.00 USD \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/ChÆ°a cĂ³ dá»¯ liá»‡u tiáº¿t kiá»‡m thá»±c táº¿ xĂ¡c nháº­n/i)).toBeInTheDocument();
 
     // Safe Metabase fallback (no public dashboard bypass)
-    expect(screen.getByText(/Chưa bật nhúng iframe Metabase/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Mở Metabase trong tab riêng/i })).toHaveAttribute(
+    expect(screen.getByText(/ChÆ°a báº­t nhĂºng iframe Metabase/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Má»Ÿ Metabase trong tab riĂªng/i })).toHaveAttribute(
       'href',
       'http://localhost:3002',
     );
@@ -136,7 +132,7 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
   it('shows empty state when backend returns zero active assets', async () => {
     vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
     vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
-    vi.mocked(finopsApi.fetchFinOpsRecommendations).mockResolvedValueOnce({
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
       online: false,
       total_savings_usd: 0,
       items: [],
@@ -145,7 +141,7 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     render(<AnalyticsPage />);
 
     expect(
-      await screen.findByText(/Chưa có tài sản Cloud\/SaaS đang hoạt động trong hệ thống/i),
+      await screen.findByText(/ChÆ°a cĂ³ tĂ i sáº£n Cloud\/SaaS Ä‘ang hoáº¡t Ä‘á»™ng trong há»‡ thá»‘ng/i),
     ).toBeInTheDocument();
   });
 
@@ -153,11 +149,11 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     const err: ApiError = {
       code: 'NETWORK_ERROR',
       status: null,
-      message: 'Không thể kết nối tới API Gateway (APISIX).',
+      message: 'KhĂ´ng thá»ƒ káº¿t ná»‘i tá»›i API Gateway (APISIX).',
     };
     vi.mocked(analyticsApi.fetchAnalyticsAssets).mockRejectedValueOnce(err);
     vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
-    vi.mocked(finopsApi.fetchFinOpsRecommendations).mockResolvedValueOnce({
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
       online: false,
       total_savings_usd: 0,
       items: [],
@@ -166,21 +162,21 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     render(<AnalyticsPage />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Chưa thể tải dữ liệu phân tích từ Backend: Không thể kết nối tới API Gateway (APISIX).',
+      'ChÆ°a thá»ƒ táº£i dá»¯ liá»‡u phĂ¢n tĂ­ch tá»« Backend: KhĂ´ng thá»ƒ káº¿t ná»‘i tá»›i API Gateway (APISIX).',
     );
 
     vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
     vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
-    vi.mocked(finopsApi.fetchFinOpsRecommendations).mockResolvedValueOnce({
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
       online: false,
       total_savings_usd: 0,
       items: [],
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Thử lại/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Thá»­ láº¡i/i }));
     await waitFor(() => {
       expect(
-        screen.getByText(/Chưa có tài sản Cloud\/SaaS đang hoạt động trong hệ thống/i),
+        screen.getByText(/ChÆ°a cĂ³ tĂ i sáº£n Cloud\/SaaS Ä‘ang hoáº¡t Ä‘á»™ng trong há»‡ thá»‘ng/i),
       ).toBeInTheDocument();
     });
   });
@@ -189,7 +185,7 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     envConfig.metabaseDashboardUrl = 'http://localhost:3002/embed/dashboard/signed-token';
     vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
     vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
-    vi.mocked(finopsApi.fetchFinOpsRecommendations).mockResolvedValueOnce({
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
       online: false,
       total_savings_usd: 0,
       items: [],
@@ -197,23 +193,23 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
 
     render(<AnalyticsPage />);
 
-    const iframe = await screen.findByTitle('ITAsset & FinOps — Cost Analytics');
+    const iframe = await screen.findByTitle('ITAsset & FinOps â€” Cost Analytics');
     expect(iframe).toHaveAttribute('src', 'http://localhost:3002/embed/dashboard/signed-token');
-    expect(screen.getByText(/Đang tải bảng điều khiển Metabase/i)).toBeInTheDocument();
+    expect(screen.getByText(/Äang táº£i báº£ng Ä‘iá»u khiá»ƒn Metabase/i)).toBeInTheDocument();
 
     fireEvent.load(iframe);
-    expect(screen.queryByText(/Đang tải bảng điều khiển Metabase/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Äang táº£i báº£ng Ä‘iá»u khiá»ƒn Metabase/i)).not.toBeInTheDocument();
 
     vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
     vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
-    vi.mocked(finopsApi.fetchFinOpsRecommendations).mockResolvedValueOnce({
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
       online: false,
       total_savings_usd: 0,
       items: [],
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Làm mới/i }));
-    expect(await screen.findByText(/Đang tải bảng điều khiển Metabase/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /LĂ m má»›i/i }));
+    expect(await screen.findByText(/Äang táº£i báº£ng Ä‘iá»u khiá»ƒn Metabase/i)).toBeInTheDocument();
   });
 
   it('rejects unsafe non-http(s) URLs in sanitizeHttpUrl', () => {
