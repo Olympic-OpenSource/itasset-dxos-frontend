@@ -58,6 +58,58 @@ class TestMetabaseProvisioner(unittest.TestCase):
         self.assertIn("app_user", pm.DISALLOWED_PG_USERS)
         self.assertNotIn("readonly_user", pm.DISALLOWED_PG_USERS)
 
+    def test_upsert_ignores_archived_and_updates_existing_without_duplicates(self) -> None:
+        client = pm.MetabaseClient("http://localhost:3002", "admin@example.com", "secret")
+        calls: list[tuple[str, str]] = []
+
+        def fake_request(method: str, path: str, payload: object = None) -> object:
+            calls.append((method, path))
+            if method == "GET" and path == "/api/collection":
+                return [
+                    {"id": 1, "name": pm.COLLECTION_NAME, "archived": True},
+                    {"id": 2, "name": pm.COLLECTION_NAME, "archived": False},
+                ]
+            if method == "GET" and path == "/api/card":
+                return [
+                    {
+                        "id": 10,
+                        "name": "Chart 1B — Tổng chi phí Cloud/SaaS toàn hệ thống",
+                        "collection_id": 2,
+                        "archived": True,
+                    },
+                    {
+                        "id": 11,
+                        "name": "Chart 1B — Tổng chi phí Cloud/SaaS toàn hệ thống",
+                        "collection_id": 2,
+                        "archived": False,
+                    },
+                ]
+            if method == "PUT" and path == "/api/card/11":
+                return {"id": 11}
+            if method == "GET" and path == "/api/dashboard":
+                return [
+                    {"id": 20, "name": pm.DASHBOARD_NAME, "archived": True},
+                    {"id": 21, "name": pm.DASHBOARD_NAME, "archived": False},
+                ]
+            if method == "PUT" and path == "/api/dashboard/21":
+                return {"id": 21}
+            if method == "PUT" and path == "/api/dashboard/21/cards":
+                return {}
+            raise AssertionError(f"Unexpected call: {method} {path}")
+
+        client._request = fake_request  # type: ignore[method-assign]
+        col_id = client.ensure_collection()
+        self.assertEqual(col_id, 2)
+
+        q = next(q for q in pm.parse_queries(QUERIES_PATH) if q["key"] == "chart1b_system_total_cost")
+        card_id = client.upsert_card(99, col_id, q)
+        self.assertEqual(card_id, 11)
+
+        dash_id = client.upsert_dashboard(col_id, {"chart1b_system_total_cost": (card_id, q["template_tags"])})
+        self.assertEqual(dash_id, 21)
+        self.assertIn(("PUT", "/api/card/11"), calls)
+        self.assertIn(("PUT", "/api/dashboard/21"), calls)
+
 
 if __name__ == "__main__":
     unittest.main()
