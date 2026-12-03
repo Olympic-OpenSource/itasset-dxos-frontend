@@ -8,5 +8,6 @@ export const API_ENDPOINTS = {
   ME: '/me',
   FINOPS_STATUS: '/finops/status',
   FINOPS_RECOMMENDATIONS: '/finops/recommendations',
+  FINOPS_SCAN: '/finops/scan',
   FINOPS_EXECUTE: (recId: string) => `/finops/execute/${encodeURIComponent(recId)}`,
 } as const;

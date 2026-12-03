@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
-import type { FinOpsExecuteResponse, FinOpsStatusResponse } from './types';
+import type {
+  FinOpsExecuteResponse,
+  FinOpsScanResponse,
+  FinOpsStatusResponse,
+} from './types';
 
 export async function fetchFinOpsStatus(): Promise<FinOpsStatusResponse> {
   const response = await apiClient.get<FinOpsStatusResponse>(API_ENDPOINTS.FINOPS_STATUS);
@@ -11,6 +15,15 @@ export async function fetchFinOpsStatus(): Promise<FinOpsStatusResponse> {
 export async function fetchFinOpsRecommendations(): Promise<FinOpsStatusResponse> {
   const response = await apiClient.get<FinOpsStatusResponse>(
     API_ENDPOINTS.FINOPS_RECOMMENDATIONS,
+  );
+  return response.data;
+}
+
+export async function triggerFinOpsScan(): Promise<FinOpsScanResponse> {
+  const response = await apiClient.post<FinOpsScanResponse>(
+    API_ENDPOINTS.FINOPS_SCAN,
+    undefined,
+    { timeout: 180_000 },
   );
   return response.data;
 }

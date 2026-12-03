@@ -7,15 +7,21 @@ import {
   Loader2,
   Power,
   RefreshCw,
+  ScanSearch,
   Shield,
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { executeFinOpsRecommendation, fetchFinOpsStatus } from '../../api/finops';
+import {
+  executeFinOpsRecommendation,
+  fetchFinOpsStatus,
+  triggerFinOpsScan,
+} from '../../api/finops';
 import type {
   ApiError,
   FinOpsExecuteResponse,
   FinOpsRecommendationItem,
+  FinOpsScanResponse,
 } from '../../api/types';
 import { hasAnyRole } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
@@ -26,10 +32,41 @@ const POLL_INTERVAL_MS = 3000;
 
 function formatTypeLabel(recType: string): string {
   const upper = recType.toUpperCase();
-  if (upper.includes('IDLE')) return 'Máy chủ nhàn rỗi (Idle)';
+  if (upper.includes('IDLE') || upper.includes('RIGHTSIZE')) {
+    return 'Máy chủ nhàn rỗi (Idle)';
+  }
   if (upper.includes('SAAS')) return 'Bản quyền SaaS chưa dùng';
-  if (upper.includes('ORPHAN')) return 'Tài sản vô chủ (Shadow IT)';
+  if (upper.includes('ORPHAN')) return 'Tài sản vô chủ / Offboarded';
   return recType;
+}
+
+function getPriorityBadge(item: FinOpsRecommendationItem): {
+  label: string;
+  className: string;
+} {
+  const upper = item.recommendation_type.toUpperCase();
+  const score = typeof item.confidence_score === 'number' ? item.confidence_score : 0;
+  if (upper.includes('ORPHAN') || score >= 0.9) {
+    return {
+      label: 'Ưu tiên cao',
+      className:
+        'border-red-200 bg-[var(--color-danger-soft)] text-[var(--color-danger)]',
+    };
+  }
+  return {
+    label: 'Trung bình',
+    className:
+      'border-amber-200 bg-[var(--color-warning-soft)] text-[var(--color-warning)]',
+  };
+}
+
+function extractPolicyCitation(rationale: string): string | null {
+  const match = rationale.match(/\|\s*Policy:\s*([^\]\n]+)/i);
+  if (match && match[1]) {
+    const cleaned = match[1].trim();
+    return cleaned || null;
+  }
+  return null;
 }
 
 export function FinOpsDashboard() {
@@ -41,6 +78,10 @@ export function FinOpsDashboard() {
   const [items, setItems] = useState<FinOpsRecommendationItem[]>([]);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<FinOpsScanResponse | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<FinOpsRecommendationItem | null>(null);
@@ -96,6 +137,30 @@ export function FinOpsDashboard() {
     };
   }, [pollStatus]);
 
+  const handleTriggerScan = async () => {
+    if (!canExecute || scanning) return;
+    setScanning(true);
+    setScanError(null);
+    setScanResult(null);
+
+    try {
+      const res = await triggerFinOpsScan();
+      if (!mountedRef.current) return;
+      setScanResult(res);
+      await pollStatus();
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      const apiErr = err as ApiError;
+      setScanError(
+        apiErr?.message ?? 'Không thể kích hoạt quét FinOps AI (Ollama/Qdrant có thể đang tải).',
+      );
+    } finally {
+      if (mountedRef.current) {
+        setScanning(false);
+      }
+    }
+  };
+
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
 
   const handleConfirmExecute = async () => {
@@ -130,6 +195,23 @@ export function FinOpsDashboard() {
   };
 
   const openCount = items.filter((i) => i.status.toUpperCase() === 'OPEN').length;
+  const executedItems = items.filter((i) => i.status.toUpperCase() === 'EXECUTED');
+  const actualSavingsUsd = executedItems.reduce(
+    (sum, item) => sum + (Number(item.estimated_monthly_savings) || 0),
+    0,
+  );
+  const idleCount = items.filter((i) => {
+    const t = i.recommendation_type.toUpperCase();
+    return t.includes('IDLE') || t.includes('RIGHTSIZE');
+  }).length;
+  const offboardedCount = items.filter((i) =>
+    i.recommendation_type.toUpperCase().includes('ORPHAN'),
+  ).length;
+  const saasCount = items.filter((i) =>
+    i.recommendation_type.toUpperCase().includes('SAAS'),
+  ).length;
+
+  const extractedPolicy = selectedItem ? extractPolicyCitation(selectedItem.rationale) : null;
 
   return (
     <div className="space-y-6">
@@ -185,14 +267,31 @@ export function FinOpsDashboard() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void pollStatus()}
-            className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Kiểm tra ngay
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canExecute && (
+              <button
+                type="button"
+                disabled={scanning || pluginState !== 'ONLINE'}
+                onClick={() => void handleTriggerScan()}
+                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {scanning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ScanSearch className="h-3.5 w-3.5" />
+                )}
+                {scanning ? 'Đang quét AI...' : 'Quét ngay (Scan Now)'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void pollStatus()}
+              className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Kiểm tra ngay
+            </button>
+          </div>
         </div>
 
         {pluginState === 'ERROR' && statusError && (
@@ -209,13 +308,40 @@ export function FinOpsDashboard() {
             Plugin FinOps AI chưa kích hoạt (<code className="font-mono">docker compose --profile plugin-finops up -d</code>). Hệ thống Core vẫn hoạt động bình thường.
           </div>
         )}
+
+        {scanError && (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-[var(--color-danger-soft)] p-3 text-xs text-[var(--color-danger)]"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{scanError}</span>
+          </div>
+        )}
+
+        {scanResult && (
+          <div
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-[var(--color-success-soft)] p-3 text-xs text-[var(--color-success)]"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              Quét FinOps AI hoàn tất: phát hiện {scanResult.detected_total ?? 0} điểm lãng phí,
+              tạo mới {scanResult.created_count ?? 0} đề xuất (bỏ qua trùng{' '}
+              {scanResult.skipped_existing_open ?? 0}).
+            </span>
+          </div>
+        )}
       </section>
 
       {/* Summary KPIs */}
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
           <p className="text-xs font-medium text-[var(--color-text-muted)]">Đề xuất đang mở (OPEN)</p>
           <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">{openCount}</p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+            Idle: {idleCount} • Offboarded: {offboardedCount} • SaaS: {saasCount}
+          </p>
         </div>
         <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
           <p className="text-xs font-medium text-[var(--color-text-muted)]">
@@ -224,10 +350,29 @@ export function FinOpsDashboard() {
           <p className="mt-1 text-2xl font-bold text-[var(--color-success)]">
             ${totalSavingsUsd.toFixed(2)}
           </p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+            Expected Savings (USD • OPEN)
+          </p>
+        </div>
+        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+          <p className="text-xs font-medium text-[var(--color-text-muted)]">
+            Tiết kiệm thực tế (EXECUTED)
+          </p>
+          <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">
+            {executedItems.length > 0 ? `$${actualSavingsUsd.toFixed(2)}` : '—'}
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+            {executedItems.length > 0
+              ? `${executedItems.length} tài sản đã xác nhận thu hồi`
+              : 'Chưa có dữ liệu xác nhận'}
+          </p>
         </div>
         <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
           <p className="text-xs font-medium text-[var(--color-text-muted)]">Tổng bản ghi AI</p>
           <p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">{items.length}</p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+            Nguồn: PostgreSQL + Ollama + Qdrant
+          </p>
         </div>
       </section>
 
@@ -284,6 +429,8 @@ export function FinOpsDashboard() {
               {items.map((item) => {
                 const isSelected = item.id === selectedId;
                 const isOpen = item.status.toUpperCase() === 'OPEN';
+                const priority = getPriorityBadge(item);
+                const assetLabel = item.asset_tag || item.asset_name || item.asset_id || item.id;
                 return (
                   <li
                     key={item.id}
@@ -300,6 +447,9 @@ export function FinOpsDashboard() {
                           <span className="text-xs font-semibold text-[var(--color-text)]">
                             {formatTypeLabel(item.recommendation_type)}
                           </span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--color-text-secondary)]">
+                            {assetLabel}
+                          </span>
                           <span
                             className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                               isOpen
@@ -308,6 +458,11 @@ export function FinOpsDashboard() {
                             }`}
                           >
                             {item.status}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${priority.className}`}
+                          >
+                            {priority.label}
                           </span>
                         </div>
                         <p className="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
@@ -346,6 +501,22 @@ export function FinOpsDashboard() {
           ) : (
             <div className="mt-4 space-y-4 text-xs">
               <dl className="space-y-2">
+                {selectedItem.asset_tag && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--color-text-muted)]">Mã tài sản</dt>
+                    <dd className="font-mono font-semibold text-[var(--color-text)]">
+                      {selectedItem.asset_tag}
+                    </dd>
+                  </div>
+                )}
+                {selectedItem.asset_name && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--color-text-muted)]">Tên tài nguyên</dt>
+                    <dd className="text-right font-medium text-[var(--color-text)]">
+                      {selectedItem.asset_name}
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-3">
                   <dt className="text-[var(--color-text-muted)]">Asset ID</dt>
                   <dd className="font-mono text-[var(--color-text)]">
@@ -379,15 +550,16 @@ export function FinOpsDashboard() {
                 </p>
               </div>
 
-              {/* Policy / ISO 27001 Reference (clearly separated from formal certification) */}
+              {/* Policy / ISO 27001 Reference parsed from RAG rationale */}
               <div className="rounded-lg border border-[var(--color-border)] bg-slate-50 p-3">
                 <div className="flex items-center gap-1.5 font-semibold text-[var(--color-text)]">
                   <Shield className="h-3.5 w-3.5 text-[var(--color-primary)]" />
                   <span>Tham chiếu quy chế &amp; ISO 27001</span>
                 </div>
                 <p className="mt-1 leading-relaxed text-[var(--color-text-secondary)]">
-                  Đối chiếu chính sách thu hồi tài nguyên nhàn rỗi / quyền truy cập nội bộ (chờ
-                  mapping điều khoản chi tiết từ RAG Backend; không phải chứng nhận ISO 27001 chính thức).
+                  {extractedPolicy
+                    ? extractedPolicy
+                    : 'Không tìm thấy căn cứ phù hợp trong kho tài liệu hiện có (hoặc chưa kèm trích dẫn RAG từ Backend).'}
                 </p>
               </div>
 
@@ -427,7 +599,7 @@ export function FinOpsDashboard() {
                 <p className="mt-1 text-xs leading-relaxed text-[var(--color-text-secondary)]">
                   Hành động này sẽ gọi Backend để thu hồi tài sản{' '}
                   <strong className="font-mono text-[var(--color-text)]">
-                    {confirmTarget.asset_id ?? confirmTarget.id}
+                    {confirmTarget.asset_tag ?? confirmTarget.asset_id ?? confirmTarget.id}
                   </strong>{' '}
                   (tiết kiệm ước tính{' '}
                   <strong>${Number(confirmTarget.estimated_monthly_savings).toFixed(2)}/tháng</strong>)
