@@ -69,7 +69,11 @@ function extractPolicyCitation(rationale: string): string | null {
   return null;
 }
 
-export function FinOpsDashboard() {
+interface FinOpsDashboardProps {
+  onSelectRecommendation?: (item: FinOpsRecommendationItem | null) => void;
+}
+
+export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps = {}) {
   const { roles } = useAuth();
   const canExecute = hasAnyRole(roles, ['FinOps', 'IT_Admin']);
 
@@ -162,6 +166,10 @@ export function FinOpsDashboard() {
   };
 
   const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+
+  useEffect(() => {
+    onSelectRecommendation?.(selectedItem);
+  }, [selectedItem, onSelectRecommendation]);
 
   const handleConfirmExecute = async () => {
     if (!confirmTarget || !canExecute) return;

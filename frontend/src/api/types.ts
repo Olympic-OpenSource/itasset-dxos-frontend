@@ -72,7 +72,10 @@ export interface FinOpsChatRequestPayload {
   message: string;
   history: FinOpsChatMessage[];
   context?: {
+    dashboard_view?: string;
+    selected_metric?: string | null;
     recommendation_id?: string | null;
+    recommendation_label?: string | null;
   };
 }
 
@@ -82,4 +85,5 @@ export interface FinOpsChatResponse {
   sources?: string[];
   updated_at?: string;
   tool_calls?: string[];
+  request_id?: string;
 }
