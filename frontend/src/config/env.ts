@@ -5,9 +5,11 @@ export interface EnvConfig {
   keycloakRealm: string;
   keycloakClientId: string;
   apiBaseUrl: string;
+  metabaseBaseUrl: string;
+  metabaseDashboardUrl: string;
 }
 
-function readRequiredEnv(key: keyof ImportMetaEnv): string {
+function readOptionalEnv(key: keyof ImportMetaEnv): string {
   const value = import.meta.env[key];
   if (typeof value !== 'string' || value.trim().length === 0) {
     return '';
@@ -15,11 +17,27 @@ function readRequiredEnv(key: keyof ImportMetaEnv): string {
   return value.trim().replace(/\/+$/, '');
 }
 
+export function sanitizeHttpUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString().replace(/\/+$/, '');
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 export const envConfig: EnvConfig = {
-  keycloakUrl: readRequiredEnv('VITE_KEYCLOAK_URL'),
-  keycloakRealm: readRequiredEnv('VITE_KEYCLOAK_REALM'),
-  keycloakClientId: readRequiredEnv('VITE_KEYCLOAK_CLIENT_ID'),
-  apiBaseUrl: readRequiredEnv('VITE_API_BASE_URL'),
+  keycloakUrl: readOptionalEnv('VITE_KEYCLOAK_URL'),
+  keycloakRealm: readOptionalEnv('VITE_KEYCLOAK_REALM'),
+  keycloakClientId: readOptionalEnv('VITE_KEYCLOAK_CLIENT_ID'),
+  apiBaseUrl: readOptionalEnv('VITE_API_BASE_URL'),
+  metabaseBaseUrl: sanitizeHttpUrl(readOptionalEnv('VITE_METABASE_BASE_URL')),
+  metabaseDashboardUrl: sanitizeHttpUrl(readOptionalEnv('VITE_METABASE_DASHBOARD_URL')),
 };
 
 export function getMissingEnvKeys(): string[] {
