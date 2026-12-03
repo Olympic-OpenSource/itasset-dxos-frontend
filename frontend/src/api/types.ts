@@ -24,6 +24,9 @@ export interface HealthResponse {
 export interface FinOpsRecommendationItem {
   id: string;
   asset_id: string | null;
+  asset_tag?: string | null;
+  asset_name?: string | null;
+  asset_type?: string | null;
   recommendation_type: string;
   current_monthly_cost: number;
   estimated_monthly_savings: number;
@@ -47,6 +50,17 @@ export interface FinOpsExecuteResponse {
   asset_id: string | null;
   asset_status: string | null;
   audit_hash: string;
+}
+
+export interface FinOpsScanResponse {
+  online: boolean;
+  status?: string;
+  detected_total?: number;
+  created_count?: number;
+  skipped_existing_open?: number;
+  created_by_category?: Record<string, number>;
+  total_open_recommendations?: number;
+  total_open_monthly_savings_usd?: number;
 }
 
 export interface FinOpsChatMessage {

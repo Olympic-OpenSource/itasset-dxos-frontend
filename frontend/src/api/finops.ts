@@ -5,6 +5,7 @@ import type {
   FinOpsChatRequestPayload,
   FinOpsChatResponse,
   FinOpsExecuteResponse,
+  FinOpsScanResponse,
   FinOpsStatusResponse,
 } from './types';
 
@@ -16,6 +17,15 @@ export async function fetchFinOpsStatus(): Promise<FinOpsStatusResponse> {
 export async function fetchFinOpsRecommendations(): Promise<FinOpsStatusResponse> {
   const response = await apiClient.get<FinOpsStatusResponse>(
     API_ENDPOINTS.FINOPS_RECOMMENDATIONS,
+  );
+  return response.data;
+}
+
+export async function triggerFinOpsScan(): Promise<FinOpsScanResponse> {
+  const response = await apiClient.post<FinOpsScanResponse>(
+    API_ENDPOINTS.FINOPS_SCAN,
+    undefined,
+    { timeout: 180_000 },
   );
   return response.data;
 }

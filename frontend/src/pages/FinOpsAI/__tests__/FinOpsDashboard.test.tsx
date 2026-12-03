@@ -10,6 +10,7 @@ import { FinOpsDashboard } from '../FinOpsDashboard';
 vi.mock('../../../api/finops', () => ({
   fetchFinOpsStatus: vi.fn(),
   fetchFinOpsRecommendations: vi.fn(),
+  triggerFinOpsScan: vi.fn(),
   executeFinOpsRecommendation: vi.fn(),
 }));
 
@@ -220,5 +221,87 @@ describe('FinOpsDashboard (NV-16 AI Assistant)', () => {
       await Promise.resolve();
     });
     expect(finopsApi.fetchFinOpsStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('triggers Scan Now for FinOps role, parses policy citation, and separates actual savings', async () => {
+    vi.mocked(finopsApi.fetchFinOpsStatus).mockResolvedValue({
+      online: true,
+      total_savings_usd: 100.0,
+      items: [
+        {
+          id: 'rec-idle',
+          asset_id: 'ast-1',
+          asset_tag: 'az-vm-001',
+          asset_name: 'Azure VM 001',
+          recommendation_type: 'TERMINATE_IDLE',
+          current_monthly_cost: 100.0,
+          estimated_monthly_savings: 100.0,
+          confidence_score: 0.95,
+          rationale:
+            'VM CPU < 5% [Verified savings: $100.00/mo | Policy: FINOPS-IDLE-RESOURCES (finops_idle_resources_policy.md - Section 2)]',
+          ai_model: 'qwen2.5:1.5b',
+          status: 'OPEN',
+        },
+        {
+          id: 'rec-exec',
+          asset_id: 'ast-2',
+          asset_tag: 'az-vm-021',
+          recommendation_type: 'RECLAIM_ORPHANED',
+          current_monthly_cost: 80.0,
+          estimated_monthly_savings: 80.0,
+          confidence_score: 0.99,
+          rationale: 'Orphaned asset reclaimed',
+          status: 'EXECUTED',
+        },
+      ],
+    });
+    vi.mocked(finopsApi.triggerFinOpsScan).mockResolvedValue({
+      online: true,
+      status: 'completed',
+      detected_total: 5,
+      created_count: 2,
+      skipped_existing_open: 3,
+    });
+
+    renderDashboard(['FinOps']);
+
+    expect((await screen.findAllByText('az-vm-001')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('$80.00')).toBeInTheDocument();
+    expect(screen.getByText(/1 tài sản đã xác nhận thu hồi/i)).toBeInTheDocument();
+    expect(
+      screen.getByText('FINOPS-IDLE-RESOURCES (finops_idle_resources_policy.md - Section 2)'),
+    ).toBeInTheDocument();
+
+    const scanBtn = screen.getByRole('button', { name: /Quét ngay \(Scan Now\)/i });
+    fireEvent.click(scanBtn);
+
+    expect(await screen.findByText(/phát hiện 5 điểm lãng phí, tạo mới 2 đề xuất/i)).toBeInTheDocument();
+    expect(finopsApi.triggerFinOpsScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Scan Now button for Staff and shows scan error when scan fails', async () => {
+    vi.mocked(finopsApi.fetchFinOpsStatus).mockResolvedValue({
+      online: true,
+      total_savings_usd: 0,
+      items: [],
+    });
+
+    const { unmount } = renderDashboard(['Staff']);
+    expect(await screen.findByText(/ONLINE • Đang hoạt động/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Quét ngay/i })).not.toBeInTheDocument();
+    unmount();
+
+    const err: ApiError = {
+      code: 'SERVER_ERROR',
+      status: 503,
+      message: 'FinOps AI plugin is offline',
+    };
+    vi.mocked(finopsApi.triggerFinOpsScan).mockRejectedValueOnce(err);
+
+    renderDashboard(['FinOps']);
+    const scanBtn = await screen.findByRole('button', { name: /Quét ngay \(Scan Now\)/i });
+    fireEvent.click(scanBtn);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('FinOps AI plugin is offline');
   });
 });
