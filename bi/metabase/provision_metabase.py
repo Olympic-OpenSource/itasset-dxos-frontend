@@ -235,7 +235,7 @@ class MetabaseClient:
     def ensure_collection(self) -> int:
         cols = self._request("GET", "/api/collection")
         for col in cols or []:
-            if col.get("name") == COLLECTION_NAME:
+            if not col.get("archived") and col.get("name") == COLLECTION_NAME:
                 return int(col["id"])
         created = self._request(
             "POST",
@@ -249,7 +249,16 @@ class MetabaseClient:
         title = query_item["title"]
         spec = CARD_SPECS[key]
         cards = self._request("GET", "/api/card")
-        existing = next((c for c in (cards or []) if c.get("name") == title), None)
+        existing = next(
+            (
+                c
+                for c in (cards or [])
+                if not c.get("archived")
+                and c.get("collection_id") == collection_id
+                and c.get("name") == title
+            ),
+            None,
+        )
 
         payload = {
             "name": title,
@@ -273,7 +282,14 @@ class MetabaseClient:
 
     def upsert_dashboard(self, collection_id: int, card_ids: dict[str, tuple[int, list[str]]]) -> int:
         dashboards = self._request("GET", "/api/dashboard")
-        existing = next((d for d in (dashboards or []) if d.get("name") == DASHBOARD_NAME), None)
+        existing = next(
+            (
+                d
+                for d in (dashboards or [])
+                if not d.get("archived") and d.get("name") == DASHBOARD_NAME
+            ),
+            None,
+        )
 
         parameters = [
             {"id": "param-start-date", "name": "Từ ngày", "slug": "start_date", "type": "date/single"},

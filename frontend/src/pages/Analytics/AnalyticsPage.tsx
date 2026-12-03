@@ -133,10 +133,16 @@ export function AnalyticsPage() {
     [assets, users, finops],
   );
 
-  const maxDeptCost = useMemo(
-    () => Math.max(...summary.departmentCosts.map((d) => d.totalMonthlyCost), 0),
-    [summary.departmentCosts],
-  );
+  const maxCostByCurrency = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const dept of summary.departmentCosts) {
+      const prev = map.get(dept.currency) ?? 0;
+      if (dept.totalMonthlyCost > prev) {
+        map.set(dept.currency, dept.totalMonthlyCost);
+      }
+    }
+    return map;
+  }, [summary.departmentCosts]);
 
   return (
     <div className="space-y-6">
@@ -322,8 +328,11 @@ export function AnalyticsPage() {
 
                   <div className="mt-4 space-y-3">
                     {summary.departmentCosts.map((dept) => {
+                      const maxForCurrency = maxCostByCurrency.get(dept.currency) ?? 0;
                       const pct =
-                        maxDeptCost > 0 ? Math.round((dept.totalMonthlyCost / maxDeptCost) * 100) : 0;
+                        maxForCurrency > 0
+                          ? Math.round((dept.totalMonthlyCost / maxForCurrency) * 100)
+                          : 0;
                       return (
                         <div key={dept.departmentKey} className="space-y-1">
                           <div className="flex items-center justify-between gap-2 text-xs">
@@ -405,6 +414,12 @@ export function AnalyticsPage() {
                           ))}
                         </tbody>
                       </table>
+                      {summary.anomalies.length > 8 && (
+                        <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
+                          Đang hiển thị 8 / {summary.anomalies.length} tài sản bất thường. Xem danh
+                          sách đầy đủ trên Metabase Chart 3B.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
