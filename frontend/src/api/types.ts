@@ -120,15 +120,22 @@ export interface OffboardEmployeePayload {
 }
 
 export interface OffboardEmployeeResponse {
-  user_id: string;
   status: string;
-  keycloak_revoked?: boolean;
-  orphaned_assets_count?: number;
+  target_user_id?: string;
+  target_username?: string;
   audit_hash?: string;
   webhook?: {
     status?: string;
     http_status?: number;
   };
+  direct_plugin_dispatch?: {
+    dispatched?: boolean;
+    http_status?: number;
+    error?: string;
+  } | null;
+  user_id?: string;
+  keycloak_revoked?: boolean;
+  orphaned_assets_count?: number;
   message?: string;
 }
 

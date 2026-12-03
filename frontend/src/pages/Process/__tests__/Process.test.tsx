@@ -133,10 +133,11 @@ describe('StaffOffboard (Process [P])', () => {
       },
     ]);
     vi.mocked(processApi.offboardEmployee).mockResolvedValue({
-      user_id: 'emp-01',
-      status: 'Offboarded',
-      keycloak_revoked: true,
-      orphaned_assets_count: 2,
+      status: 'initiated',
+      target_user_id: 'emp-01',
+      target_username: 'tranvanb',
+      audit_hash: 'sha256-offboard-01',
+      webhook: { status: 'sent', http_status: 200 },
     });
 
     renderWithRoles(<StaffOffboard />, ['IT_Admin']);
@@ -148,9 +149,10 @@ describe('StaffOffboard (Process [P])', () => {
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận Offboard/i }));
 
     const statusBanner = await screen.findByRole('status');
-    expect(statusBanner).toHaveTextContent('Offboarded');
-    expect(statusBanner).toHaveTextContent('Đã vô hiệu hóa & thu hồi');
-    expect(statusBanner).toHaveTextContent('Tài sản chuyển ORPHANED: 2');
+    expect(statusBanner).toHaveTextContent('initiated');
+    expect(statusBanner).toHaveTextContent('tranvanb');
+    expect(statusBanner).toHaveTextContent('sha256-offboard-01');
+    expect(statusBanner).toHaveTextContent('sent');
     expect(processApi.offboardEmployee).toHaveBeenCalledWith('emp-01', {
       reason: 'HR Offboarding via ITAsset DX-OS Portal',
     });

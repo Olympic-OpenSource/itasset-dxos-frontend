@@ -156,6 +156,19 @@ export function StaffOffboard() {
                 Đã cập nhật trạng thái nhân sự: {offboardResult.status}
               </p>
               <ul className="mt-1 space-y-0.5">
+                {(offboardResult.target_username || offboardResult.target_user_id || offboardResult.user_id) && (
+                  <li>
+                    Nhân sự:{' '}
+                    <span className="font-mono font-medium">
+                      {offboardResult.target_username ?? offboardResult.target_user_id ?? offboardResult.user_id}
+                    </span>
+                  </li>
+                )}
+                {offboardResult.audit_hash && (
+                  <li className="break-all font-mono text-[11px]">
+                    Audit SHA-256: {offboardResult.audit_hash}
+                  </li>
+                )}
                 {typeof offboardResult.keycloak_revoked === 'boolean' && (
                   <li>
                     Phiên Keycloak:{' '}

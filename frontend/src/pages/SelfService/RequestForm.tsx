@@ -84,9 +84,13 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
       const parsedRam = Number(memoryMb);
       if (!Number.isFinite(parsedCpu) || parsedCpu <= 0) {
         errors.cpu = 'Số vCPU phải lớn hơn 0.';
+      } else if (parsedCpu > 4) {
+        errors.cpu = 'Số vCPU tối đa là 4 vCPU theo quy chế Poka-yoke.';
       }
       if (!Number.isFinite(parsedRam) || parsedRam <= 0) {
         errors.memory_mb = 'Dung lượng RAM (MB) phải lớn hơn 0.';
+      } else if (parsedRam > 4096) {
+        errors.memory_mb = 'Dung lượng RAM tối đa là 4096 MB theo quy chế Poka-yoke.';
       }
     }
 

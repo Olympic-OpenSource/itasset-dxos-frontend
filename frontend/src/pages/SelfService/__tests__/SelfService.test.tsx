@@ -99,29 +99,48 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
     expect(selfServiceApi.createResourceRequest).not.toHaveBeenCalled();
   });
 
+  it('blocks CPU > 4 and RAM > 4096 on client matching Backend Poka-yoke limits', async () => {
+    render(<RequestForm />);
+
+    fireEvent.change(screen.getByLabelText(/Số vCPU/i), { target: { value: '32' } });
+    fireEvent.change(screen.getByLabelText(/RAM \(MB\)/i), { target: { value: '8192' } });
+    fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
+      target: { value: 'Xin cấp vượt trần Poka-yoke' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
+
+    expect(
+      await screen.findByText(/Số vCPU tối đa là 4 vCPU theo quy chế Poka-yoke/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Dung lượng RAM tối đa là 4096 MB theo quy chế Poka-yoke/i),
+    ).toBeInTheDocument();
+    expect(selfServiceApi.createResourceRequest).not.toHaveBeenCalled();
+  });
+
   it('displays red 422 Poka-yoke alert and retains form values for editing', async () => {
     const error422: ApiError = {
       code: 'VALIDATION_ERROR',
       status: 422,
-      message: 'Poka-yoke: spec.cpu must be > 0 and <= 4 vCPU',
-      details: ['Poka-yoke: spec.cpu must be > 0 and <= 4 vCPU'],
+      message: 'Poka-yoke: department budget exceeded',
+      details: ['Poka-yoke: department budget exceeded'],
     };
     vi.mocked(selfServiceApi.createResourceRequest).mockRejectedValueOnce(error422);
 
     render(<RequestForm />);
 
-    fireEvent.change(screen.getByLabelText(/Số vCPU/i), { target: { value: '32' } });
+    fireEvent.change(screen.getByLabelText(/Số vCPU/i), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText(/Thời hạn sử dụng/i), { target: { value: '7' } });
     fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
-      target: { value: 'Test quá hạn mức 32 CPU' },
+      target: { value: 'Test vượt ngân sách phòng ban' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Yêu cầu bị từ chối bởi luật Poka-yoke (HTTP 422)');
-    expect(alert).toHaveTextContent('Poka-yoke: spec.cpu must be > 0 and <= 4 vCPU');
-    expect(screen.getByLabelText(/Số vCPU/i)).toHaveValue(32);
+    expect(alert).toHaveTextContent('Poka-yoke: department budget exceeded');
+    expect(screen.getByLabelText(/Số vCPU/i)).toHaveValue(2);
     expect(screen.getByLabelText(/Thời hạn sử dụng/i)).toHaveValue(7);
     expect(screen.queryByText(/Đã gửi yêu cầu thành công/i)).not.toBeInTheDocument();
   });
