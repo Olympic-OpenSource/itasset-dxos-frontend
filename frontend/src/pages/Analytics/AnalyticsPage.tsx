@@ -522,24 +522,30 @@ export function AnalyticsPage() {
           )}
 
           {safeMetabaseEmbedUrl && !iframeError && (
-            <div className="relative min-h-[640px] w-full overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)]">
-              {iframeLoading && (
-                <div className="absolute inset-0 flex items-center justify-center gap-2 bg-[var(--color-surface)]/85 text-sm text-[var(--color-text-secondary)]">
-                  <Loader2 className="h-5 w-5 animate-spin text-[var(--color-primary)]" />
-                  <span>Đang tải bảng điều khiển Metabase...</span>
-                </div>
-              )}
-              <iframe
-                key={reloadKey}
-                src={safeMetabaseEmbedUrl}
-                title="ITAsset & FinOps — Cost Analytics"
-                className="h-[680px] w-full border-0"
-                onLoad={() => setIframeLoading(false)}
-                onError={() => {
-                  setIframeLoading(false);
-                  setIframeError(true);
-                }}
-              />
+            <div className="space-y-2">
+              <div className="relative min-h-[640px] w-full overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)]">
+                {iframeLoading && (
+                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-[var(--color-surface)]/85 text-sm text-[var(--color-text-secondary)]">
+                    <Loader2 className="h-5 w-5 animate-spin text-[var(--color-primary)]" />
+                    <span>Đang tải bảng điều khiển Metabase...</span>
+                  </div>
+                )}
+                <iframe
+                  key={reloadKey}
+                  src={safeMetabaseEmbedUrl}
+                  title="ITAsset & FinOps — Cost Analytics"
+                  className="h-[680px] w-full border-0"
+                  onLoad={() => setIframeLoading(false)}
+                  onError={() => {
+                    setIframeLoading(false);
+                    setIframeError(true);
+                  }}
+                />
+              </div>
+              <p className="text-xs text-[var(--color-text-muted)]">
+                Nếu trình duyệt chặn nhúng iframe theo chính sách bảo mật (X-Frame-Options/CSP), hãy
+                dùng nút <strong>Mở Metabase (Tab mới)</strong> ở góc trên.
+              </p>
             </div>
           )}
         </div>

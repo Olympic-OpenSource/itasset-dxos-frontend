@@ -46,10 +46,8 @@ CARD_SPECS: dict[str, dict[str, Any]] = {
         "layout": {"row": 0, "col": 0, "size_x": 12, "size_y": 7},
     },
     "chart1b_system_total_cost": {
-        "display": "scalar",
-        "visualization_settings": {
-            "scalar.field": "system_total_monthly_cost",
-        },
+        "display": "table",
+        "visualization_settings": {},
         "layout": {"row": 0, "col": 12, "size_x": 6, "size_y": 3},
     },
     "chart4b_savings_kpi_status": {
@@ -207,29 +205,28 @@ class MetabaseClient:
             )
         dbs = self._request("GET", "/api/database")
         items = dbs.get("data", dbs) if isinstance(dbs, dict) else dbs
+        db_payload = {
+            "engine": "postgres",
+            "name": DATABASE_DISPLAY_NAME,
+            "details": {
+                "host": pg_host,
+                "port": pg_port,
+                "dbname": pg_db,
+                "user": pg_user,
+                "password": pg_password,
+                "ssl": False,
+                "tunnel-enabled": False,
+            },
+            "is_full_sync": True,
+            "is_on_demand": False,
+        }
         for db in items or []:
             if db.get("name") == DATABASE_DISPLAY_NAME:
-                return int(db["id"])
+                db_id = int(db["id"])
+                self._request("PUT", f"/api/database/{db_id}", db_payload)
+                return db_id
 
-        created = self._request(
-            "POST",
-            "/api/database",
-            {
-                "engine": "postgres",
-                "name": DATABASE_DISPLAY_NAME,
-                "details": {
-                    "host": pg_host,
-                    "port": pg_port,
-                    "dbname": pg_db,
-                    "user": pg_user,
-                    "password": pg_password,
-                    "ssl": False,
-                    "tunnel-enabled": False,
-                },
-                "is_full_sync": True,
-                "is_on_demand": False,
-            },
-        )
+        created = self._request("POST", "/api/database", db_payload)
         return int(created["id"])
 
     def ensure_collection(self) -> int:
