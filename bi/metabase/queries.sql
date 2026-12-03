@@ -11,7 +11,7 @@ SELECT
     COALESCE(d.code, 'UNASSIGNED') AS department_code,
     COALESCE(d.name, 'Chưa phân bổ phòng ban') AS department_name,
     a.asset_type,
-    a.currency,
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD') AS currency,
     COUNT(DISTINCT a.id) AS asset_count,
     ROUND(COALESCE(SUM(a.monthly_cost), 0)::numeric, 2) AS total_monthly_cost,
     ROUND(COALESCE(MAX(d.budget_limit), 0)::numeric, 2) AS department_budget_limit
@@ -20,20 +20,20 @@ LEFT JOIN departments d ON d.id = a.department_id
 WHERE a.status NOT IN ('REVOKED', 'EXPIRED')
   [[AND COALESCE(a.purchased_at, (a.created_at AT TIME ZONE 'UTC')::date) >= {{start_date}}]]
   [[AND COALESCE(a.purchased_at, (a.created_at AT TIME ZONE 'UTC')::date) <= {{end_date}}]]
-GROUP BY d.code, d.name, a.asset_type, a.currency
+GROUP BY d.code, d.name, a.asset_type, COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD')
 ORDER BY total_monthly_cost DESC, department_name ASC;
 
 -- [QUERY: chart1b_system_total_cost] Chart 1B — Tổng chi phí Cloud/SaaS toàn hệ thống
 -- Tách rõ theo từng currency gốc, không tự ý quy đổi tỷ giá USD/VND.
 SELECT
-    a.currency,
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD') AS currency,
     COUNT(DISTINCT a.id) AS total_active_assets,
     ROUND(COALESCE(SUM(a.monthly_cost), 0)::numeric, 2) AS system_total_monthly_cost
 FROM assets a
 WHERE a.status NOT IN ('REVOKED', 'EXPIRED')
   [[AND COALESCE(a.purchased_at, (a.created_at AT TIME ZONE 'UTC')::date) >= {{start_date}}]]
   [[AND COALESCE(a.purchased_at, (a.created_at AT TIME ZONE 'UTC')::date) <= {{end_date}}]]
-GROUP BY a.currency
+GROUP BY COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD')
 ORDER BY system_total_monthly_cost DESC;
 
 -- [QUERY: chart2_idle_resource_ratio] Chart 2 — Tỷ lệ tài nguyên nhàn rỗi (CPU < 5%)
@@ -63,16 +63,13 @@ SELECT
     COUNT(*) AS resource_count,
     SUM(COUNT(*)) OVER () AS total_monitored_resources,
     SUM(COUNT(*) FILTER (WHERE avg_cpu_pct < 5.0)) OVER () AS idle_resource_count,
-    ROUND((COUNT(*)::numeric * 100.0) / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS ratio_pct,
-    ROUND(COALESCE(SUM(monthly_cost), 0)::numeric, 2) AS total_monthly_cost,
-    currency
+    ROUND((COUNT(*)::numeric * 100.0) / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS ratio_pct
 FROM per_asset_cpu
 GROUP BY
     CASE
         WHEN avg_cpu_pct < 5.0 THEN 'Nhàn rỗi (CPU < 5%)'
         ELSE 'Đang hoạt động (CPU >= 5%)'
-    END,
-    currency
+    END
 ORDER BY resource_count DESC;
 
 -- [QUERY: chart2b_low_utilization_assets] Chart 2B — Danh sách tài nguyên mức sử dụng thấp (CPU < 5%)
@@ -90,7 +87,7 @@ SELECT
     MIN(tm.recorded_at) AS period_start,
     MAX(tm.recorded_at) AS period_end,
     ROUND(COALESCE(a.monthly_cost, 0)::numeric, 2) AS monthly_cost,
-    a.currency
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD') AS currency
 FROM assets a
 INNER JOIN telemetry_metrics tm ON tm.asset_id = a.id
 LEFT JOIN departments d ON d.id = a.department_id
@@ -108,7 +105,7 @@ GROUP BY
     d.name,
     u.username,
     a.monthly_cost,
-    a.currency
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD')
 HAVING AVG(tm.metric_value) < 5.0
 ORDER BY monthly_cost DESC, avg_cpu_pct ASC;
 
@@ -122,7 +119,7 @@ SELECT
         WHEN a.assigned_to IS NULL AND a.status = 'AVAILABLE' THEN 'Unassigned (Available Pool)'
         ELSE 'Unassigned (Shadow IT)'
     END AS ownership_status,
-    a.currency,
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD') AS currency,
     COUNT(DISTINCT a.id) AS asset_count,
     ROUND(COALESCE(SUM(a.monthly_cost), 0)::numeric, 2) AS total_monthly_cost
 FROM assets a
@@ -141,7 +138,7 @@ GROUP BY
         WHEN a.assigned_to IS NULL AND a.status = 'AVAILABLE' THEN 'Unassigned (Available Pool)'
         ELSE 'Unassigned (Shadow IT)'
     END,
-    a.currency
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD')
 ORDER BY total_monthly_cost DESC, asset_count DESC;
 
 -- [QUERY: chart3b_shadow_it_detail_list] Chart 3B — Danh sách chi tiết tài sản vô chủ / Shadow IT / Offboarded
@@ -182,29 +179,31 @@ ORDER BY monthly_cost DESC, a.updated_at DESC;
 SELECT
     DATE_TRUNC('month', fr.created_at)::date AS period_month,
     'Projected Savings (OPEN)' AS savings_category,
-    'USD' AS currency,
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD') AS currency,
     COUNT(fr.id) AS recommendation_count,
     ROUND(COALESCE(SUM(fr.estimated_monthly_savings), 0)::numeric, 2) AS monthly_savings_usd
 FROM finops_recommendations fr
+LEFT JOIN assets a ON a.id = fr.asset_id
 WHERE fr.status = 'OPEN'
   [[AND fr.created_at >= {{start_date}}]]
   [[AND fr.created_at < ({{end_date}}::date + INTERVAL '1 day')]]
-GROUP BY DATE_TRUNC('month', fr.created_at)::date
+GROUP BY DATE_TRUNC('month', fr.created_at)::date, COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD')
 
 UNION ALL
 
 SELECT
     DATE_TRUNC('month', fr.resolved_at)::date AS period_month,
     'Actual Savings (EXECUTED)' AS savings_category,
-    'USD' AS currency,
+    COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD') AS currency,
     COUNT(fr.id) AS recommendation_count,
     ROUND(COALESCE(SUM(fr.estimated_monthly_savings), 0)::numeric, 2) AS monthly_savings_usd
 FROM finops_recommendations fr
+LEFT JOIN assets a ON a.id = fr.asset_id
 WHERE fr.status = 'EXECUTED'
   AND fr.resolved_at IS NOT NULL
   [[AND fr.resolved_at >= {{start_date}}]]
   [[AND fr.resolved_at < ({{end_date}}::date + INTERVAL '1 day')]]
-GROUP BY DATE_TRUNC('month', fr.resolved_at)::date
+GROUP BY DATE_TRUNC('month', fr.resolved_at)::date, COALESCE(UPPER(NULLIF(TRIM(a.currency), '')), 'USD')
 ORDER BY period_month DESC, savings_category ASC;
 
 -- [QUERY: chart4b_savings_kpi_status] Chart 4B — Tổng hợp tiết kiệm dự kiến & thực tế (Trạng thái xác nhận)
