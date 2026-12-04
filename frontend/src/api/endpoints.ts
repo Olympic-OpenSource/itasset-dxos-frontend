@@ -14,4 +14,5 @@ export const API_ENDPOINTS = {
   HR_OFFBOARD: (userId: string) => `/hr/offboard/${encodeURIComponent(userId)}`,
   AUDIT_TRAIL: '/audit/trail',
   AUDIT_VERIFY: '/audit/verify',
+  FINOPS_RECOMMENDATIONS: '/finops/recommendations',
 } as const;
