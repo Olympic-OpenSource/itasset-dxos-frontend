@@ -78,6 +78,13 @@ describe('normalizeApiError', () => {
     expect(result.details).toEqual(['Vượt ngân sách phòng ban']);
   });
 
+  it('maps HTTP 429 to user-friendly rate limit message', () => {
+    const result = normalizeApiError(makeAxiosError(429));
+    expect(result.code).toBe('SERVER_ERROR');
+    expect(result.status).toBe(429);
+    expect(result.message).toMatch(/429/);
+  });
+
   it('maps HTTP 500/503 to SERVER_ERROR', () => {
     const result = normalizeApiError(makeAxiosError(503));
     expect(result.code).toBe('SERVER_ERROR');

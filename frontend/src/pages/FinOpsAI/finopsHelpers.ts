@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { FinOpsRecommendationItem } from '../../api/types';
 
+export const SUGGESTED_FINOPS_QUESTIONS: readonly string[] = [
+  'Tóm tắt chi phí IT tháng này.',
+  'Vì sao chi phí IT tăng?',
+  'Tài sản nào đang có dấu hiệu không được sử dụng?',
+  'Tôi có thể tiết kiệm chi phí ở đâu?',
+  'Tạo báo cáo tình hình tài sản IT.',
+  'Giải thích các chỉ số trên dashboard.',
+];
+
 export type RecommendationCategoryKey = 'IDLE' | 'ORPHANED' | 'SAAS' | 'OTHER';
 export type PriorityLevel = 'HIGH' | 'MEDIUM';
 

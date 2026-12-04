@@ -166,6 +166,16 @@ export function normalizeApiError(error: AxiosError<BackendErrorPayload>): ApiEr
     };
   }
 
+  if (status === 429) {
+    return {
+      code: 'SERVER_ERROR',
+      status,
+      message:
+        serverMessage ??
+        'Hệ thống đang giới hạn tần suất truy cập (HTTP 429). Vui lòng đợi giây lát rồi thử lại.',
+    };
+  }
+
   return {
     code: 'SERVER_ERROR',
     status,

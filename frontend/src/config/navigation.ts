@@ -50,6 +50,6 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
     label: 'Trợ lý FinOps AI',
     subtitle: 'FinOps Intelligence',
     path: '/finops-ai',
-    allowedRoles: ['FinOps'],
+    allowedRoles: ['FinOps', 'IT_Admin'],
   },
 ];

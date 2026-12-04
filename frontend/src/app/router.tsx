@@ -50,7 +50,7 @@ export const appRouter = createBrowserRouter([
       {
         path: 'finops-ai',
         element: (
-          <ProtectedRoute allowedRoles={['FinOps']}>
+          <ProtectedRoute allowedRoles={['FinOps', 'IT_Admin']}>
             <FinOpsAIPage />
           </ProtectedRoute>
         ),

@@ -2,6 +2,7 @@
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
 import type {
+  ChatbotAskResponse,
   FinOpsChatRequestPayload,
   FinOpsChatResponse,
   FinOpsExecuteResponse,
@@ -40,6 +41,14 @@ export async function executeFinOpsRecommendation(recId: string): Promise<FinOps
 export async function sendFinOpsChatMessage(
   payload: FinOpsChatRequestPayload,
 ): Promise<FinOpsChatResponse> {
-  const response = await apiClient.post<FinOpsChatResponse>(API_ENDPOINTS.FINOPS_CHAT, payload);
-  return response.data;
+  const response = await apiClient.post<ChatbotAskResponse>(API_ENDPOINTS.CHATBOT_ASK, {
+    question: payload.message.slice(0, 1000),
+  });
+  const data = response.data;
+  return {
+    reply: data.answer,
+    sources: data.sources,
+    tool_calls: data.intent ? [data.intent] : undefined,
+    updated_at: new Date().toISOString(),
+  };
 }
