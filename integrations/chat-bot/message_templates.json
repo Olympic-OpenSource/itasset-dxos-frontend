@@ -1,0 +1,27 @@
+{
+  "_license": "SPDX-License-Identifier: Apache-2.0",
+  "telegram": {
+    "asset_requested_card": {
+      "parse_mode": "HTML",
+      "text": "<b>[DX-OS] YEU CAU CAP TAI NGUYEN MOI</b>\n\n<b>Ma don:</b> <code>{{request_id}}</code>\n<b>Nguoi xin:</b> {{requester_name}} ({{department}})\n<b>Loai:</b> {{asset_type}} - {{asset_name}}\n<b>Cau hinh:</b> {{cpu}} vCPU / {{memory_mb}} MB RAM\n<b>Thoi han (TTL):</b> {{ttl_days}} ngay\n<b>Chi phi du kien:</b> ${{estimated_monthly_cost}}/thang\n<b>Ly do:</b> {{reason}}",
+      "reply_markup": {
+        "inline_keyboard": [
+          [
+            {
+              "text": "Approve",
+              "callback_data": "APPROVE:{{request_id}}"
+            },
+            {
+              "text": "Reject",
+              "callback_data": "REJECT:{{request_id}}"
+            }
+          ]
+        ]
+      }
+    },
+    "hr_offboarded_alert": {
+      "parse_mode": "HTML",
+      "text": "<b>[CANH BAO BAO MAT] NHAN SU OFFBOARDED</b>\n\n<b>Nhan su:</b> {{full_name}} ({{username}})\n<b>Keycloak:</b> Da vo hieu hoa & thu hoi phien\n<b>Tai san ORPHANED:</b> {{orphaned_assets_count}} tai san can thu hoi"
+    }
+  }
+}
