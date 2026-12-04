@@ -598,7 +598,7 @@ export function FinOpsDashboard({
                             {priority.label}
                           </span>
                         </div>
-                        <p className="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
+                        <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-secondary)]">
                           {item.rationale}
                         </p>
                       </div>

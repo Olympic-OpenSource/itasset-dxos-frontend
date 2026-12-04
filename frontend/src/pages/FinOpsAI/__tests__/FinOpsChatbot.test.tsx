@@ -3,7 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as finopsApi from '../../../api/finops';
 import type { ApiError } from '../../../api/types';
-import { FinOpsChatbot, SUGGESTED_FINOPS_QUESTIONS } from '../FinOpsChatbot';
+import { FinOpsChatbot } from '../FinOpsChatbot';
+import { SUGGESTED_FINOPS_QUESTIONS } from '../finopsHelpers';
 
 vi.mock('../../../api/finops', () => ({
   fetchFinOpsStatus: vi.fn(),
@@ -127,9 +128,10 @@ describe('FinOpsChatbot (FinOps Assistant)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Thử lại/i }));
     expect(await screen.findByText('Phản hồi thành công sau khi thử lại.')).toBeInTheDocument();
+    expect(screen.getAllByText('Tôi có thể tiết kiệm chi phí ở đâu?')).toHaveLength(1);
   });
 
-  it('handles 401/403/404/429 and rejects overly long messages without calling backend', async () => {
+  it('handles 401/403/404/429 and enforces min/max message lengths without calling backend', async () => {
     const err404: ApiError = { code: 'SERVER_ERROR', status: 404, message: 'Not Found' };
     vi.mocked(finopsApi.sendFinOpsChatMessage).mockRejectedValueOnce(err404);
 
@@ -138,13 +140,17 @@ describe('FinOpsChatbot (FinOps Assistant)', () => {
       screen.getByRole('button', { name: 'Tài sản nào đang có dấu hiệu không được sử dụng?' }),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Backend Chat API (/api/v1/finops/chat) chưa được triển khai trên máy chủ.',
+      'Backend Chat API (/api/v1/chatbot/ask) chưa được triển khai trên máy chủ.',
     );
 
     const textarea = screen.getByPlaceholderText(/Hỏi về chi phí hoặc tài sản IT của bạn/i);
-    fireEvent.change(textarea, { target: { value: 'a'.repeat(2001) } });
+    fireEvent.change(textarea, { target: { value: 'a' } });
     fireEvent.click(screen.getByRole('button', { name: /Gửi/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/vượt quá giới hạn 2000 ký tự/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tối thiểu 2 ký tự/i);
+
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(1001) } });
+    fireEvent.click(screen.getByRole('button', { name: /Gửi/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/vượt quá giới hạn 1000 ký tự/i);
     expect(finopsApi.sendFinOpsChatMessage).toHaveBeenCalledTimes(1);
   });
 

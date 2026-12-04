@@ -254,3 +254,20 @@ export interface FinOpsChatResponse {
   tool_calls?: string[];
   request_id?: string;
 }
+
+export interface ChatbotAccessDecision {
+  decision: 'ALLOW' | 'DENY';
+  role: string;
+  scope: string;
+  resource: string;
+  reason: string;
+}
+
+export interface ChatbotAskResponse {
+  answer: string;
+  allowed: boolean;
+  intent: string;
+  access_decision: ChatbotAccessDecision;
+  sources: string[];
+  redactions_applied: number;
+}
