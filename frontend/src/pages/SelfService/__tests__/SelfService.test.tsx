@@ -5,6 +5,7 @@ import * as selfServiceApi from '../../../api/selfService';
 import type { ApiError } from '../../../api/types';
 import { MyAssets } from '../MyAssets';
 import { RequestForm } from '../RequestForm';
+import { SelfServicePage } from '../SelfServicePage';
 
 vi.mock('../../../api/selfService', () => ({
   fetchMyAssets: vi.fn(),
@@ -205,5 +206,26 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
       });
       expect(onCreated).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('SelfServicePage modal workflow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValue([]);
+    vi.mocked(selfServiceApi.fetchMyRequests).mockResolvedValue([]);
+  });
+
+  it('opens and closes RequestForm modal from header button', async () => {
+    render(<SelfServicePage />);
+
+    const openBtn = await screen.findByRole('button', { name: /Xin cấp tài nguyên/i });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(openBtn);
+    expect(screen.getByRole('dialog', { name: 'Xin cấp tài nguyên' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng biểu mẫu xin cấp tài nguyên/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
