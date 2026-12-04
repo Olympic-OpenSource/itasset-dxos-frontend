@@ -12,8 +12,16 @@ function formatSpecs(specs: AssetItem['specs']): string {
     return specs;
   }
   const parts: string[] = [];
-  if (typeof specs.cpu === 'number') parts.push(`${specs.cpu} vCPU`);
-  if (typeof specs.memory_mb === 'number') parts.push(`${specs.memory_mb} MB RAM`);
+  const cpuVal = typeof specs.cpu === 'number' ? specs.cpu : typeof specs.vcpu === 'number' ? specs.vcpu : null;
+  if (cpuVal !== null) parts.push(`${cpuVal} vCPU`);
+  if (typeof specs.memory_mb === 'number') {
+    parts.push(`${specs.memory_mb} MB RAM`);
+  } else if (typeof specs.memory_gb === 'number') {
+    parts.push(`${specs.memory_gb} GB RAM`);
+  }
+  if (typeof specs.instance_type === 'string') parts.push(specs.instance_type);
+  if (typeof specs.provider === 'string') parts.push(specs.provider.toUpperCase());
+  if (typeof specs.region === 'string') parts.push(specs.region);
   if (typeof specs.package_name === 'string') parts.push(specs.package_name);
   if (typeof specs.plan === 'string') parts.push(specs.plan);
   return parts.length > 0 ? parts.join(' • ') : JSON.stringify(specs);
@@ -40,9 +48,15 @@ function getStatusBadgeStyle(status: string): { label: string; className: string
   const normalized = status.toUpperCase();
   switch (normalized) {
     case 'ACTIVE':
+    case 'IN_USE':
     case 'PROVISIONED':
       return {
-        label: normalized === 'ACTIVE' ? 'Đang hoạt động' : 'Đã cấp phát (Provisioned)',
+        label:
+          normalized === 'ACTIVE'
+            ? 'Đang hoạt động'
+            : normalized === 'IN_USE'
+              ? 'Đang sử dụng'
+              : 'Đã cấp phát (Provisioned)',
         className: 'bg-[var(--color-success-soft)] text-[var(--color-success)] border-emerald-200',
       };
     case 'AVAILABLE':
@@ -76,7 +90,7 @@ function getStatusBadgeStyle(status: string): { label: string; className: string
 
 function isSandboxType(assetType: string): boolean {
   const lower = assetType.toLowerCase();
-  return lower.includes('sandbox') || lower.includes('container') || lower === 'vm';
+  return lower.includes('sandbox') || lower.includes('container') || lower.includes('vm');
 }
 
 export function MyAssets() {
@@ -236,73 +250,92 @@ export function MyAssets() {
         )}
 
         {!isLoading && !error && filteredAssets.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[660px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  <th className="py-3 pr-4">Tài nguyên</th>
-                  <th className="py-3 pr-4">Loại</th>
-                  <th className="py-3 pr-4">Cấu hình</th>
-                  <th className="py-3 pr-4">Trạng thái</th>
-                  <th className="py-3 pr-4">Ngày cấp</th>
-                  <th className="py-3">Hết hạn TTL</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {filteredAssets.map((asset) => {
-                  const statusInfo = getStatusBadgeStyle(asset.status);
-                  const sandbox = isSandboxType(asset.asset_type);
-                  const expiresAt =
-                    typeof asset.specs === 'object' && asset.specs !== null
-                      ? asset.specs.expires_at
-                      : undefined;
+          <div>
+            <div className="mb-2 flex items-center justify-between text-xs text-[var(--color-text-muted)]">
+              <span>Hiển thị {filteredAssets.length} tài sản</span>
+              <span>Cuộn ngang để xem Loại &amp; Cấu hình; cuộn dọc trong khung</span>
+            </div>
+            <div
+              data-testid="my-assets-scroll-container"
+              className="max-h-[440px] overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]"
+            >
+              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+                <thead className="sticky top-0 z-20 bg-[var(--color-surface-muted)]">
+                  <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                    <th className="sticky left-0 z-30 bg-[var(--color-surface-muted)] px-4 py-3">
+                      Tài nguyên
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-3">Loại</th>
+                    <th className="min-w-[240px] px-4 py-3">Cấu hình</th>
+                    <th className="whitespace-nowrap px-4 py-3">Ngày cấp</th>
+                    <th className="whitespace-nowrap px-4 py-3">Hết hạn TTL</th>
+                    <th className="sticky right-0 z-30 border-l border-[var(--color-border)] bg-[var(--color-surface-muted)] px-4 py-3 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)]">
+                      Trạng thái
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {filteredAssets.map((asset) => {
+                    const statusInfo = getStatusBadgeStyle(asset.status);
+                    const sandbox = isSandboxType(asset.asset_type);
+                    const expiresAt =
+                      typeof asset.specs === 'object' && asset.specs !== null
+                        ? asset.specs.expires_at
+                        : undefined;
+                    const formattedSpecs = formatSpecs(asset.specs);
 
-                  return (
-                    <tr key={asset.id} className="hover:bg-[var(--color-surface-muted)]/40">
-                      <td className="py-3.5 pr-4 font-medium text-[var(--color-text)]">
-                        <div className="flex items-center gap-2">
-                          {sandbox ? (
-                            <Server className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />
-                          ) : (
-                            <KeyRound className="h-4 w-4 shrink-0 text-[var(--color-warning)]" />
-                          )}
-                          <div>
-                            <p>{asset.name}</p>
-                            {asset.asset_tag && (
-                              <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                                {asset.asset_tag}
-                              </p>
+                    return (
+                      <tr key={asset.id} className="group hover:bg-[var(--color-surface-muted)]/40">
+                        <td className="sticky left-0 z-10 max-w-[240px] bg-[var(--color-surface)] px-4 py-3.5 font-medium text-[var(--color-text)] group-hover:bg-[var(--color-surface-muted)]">
+                          <div className="flex items-center gap-2">
+                            {sandbox ? (
+                              <Server className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />
+                            ) : (
+                              <KeyRound className="h-4 w-4 shrink-0 text-[var(--color-warning)]" />
                             )}
+                            <div className="min-w-0">
+                              <p className="truncate" title={asset.name}>
+                                {asset.name}
+                              </p>
+                              {asset.asset_tag && (
+                                <p className="truncate font-mono text-[11px] text-[var(--color-text-muted)]">
+                                  {asset.asset_tag}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {asset.asset_type}
-                      </td>
-                      <td className="py-3.5 pr-4 font-mono text-xs text-[var(--color-text-secondary)]">
-                        {formatSpecs(asset.specs)}
-                      </td>
-                      <td className="py-3.5 pr-4">
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${statusInfo.className}`}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[var(--color-text-secondary)]">
+                          {asset.asset_type}
+                        </td>
+                        <td
+                          className="max-w-[320px] truncate px-4 py-3.5 font-mono text-xs text-[var(--color-text-secondary)]"
+                          title={formattedSpecs}
                         >
-                          {statusInfo.label}
-                        </span>
-                      </td>
-                      <td className="py-3.5 pr-4 text-xs text-[var(--color-text-secondary)]">
-                        {formatDate(asset.created_at)}
-                      </td>
-                      <td className="py-3.5 text-xs text-[var(--color-text-secondary)]">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-                          {formatDate(expiresAt)}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          {formattedSpecs}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[var(--color-text-secondary)]">
+                          {formatDate(asset.created_at)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[var(--color-text-secondary)]">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+                            {formatDate(expiresAt)}
+                          </span>
+                        </td>
+                        <td className="sticky right-0 z-10 whitespace-nowrap border-l border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-[var(--color-surface-muted)]">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${statusInfo.className}`}
+                          >
+                            {statusInfo.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
