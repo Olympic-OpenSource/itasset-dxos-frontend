@@ -14,4 +14,9 @@ export const API_ENDPOINTS = {
   HR_OFFBOARD: (userId: string) => `/hr/offboard/${encodeURIComponent(userId)}`,
   AUDIT_TRAIL: '/audit/trail',
   AUDIT_VERIFY: '/audit/verify',
+  FINOPS_STATUS: '/finops/status',
+  FINOPS_RECOMMENDATIONS: '/finops/recommendations',
+  FINOPS_SCAN: '/finops/scan',
+  FINOPS_EXECUTE: (recId: string) => `/finops/execute/${encodeURIComponent(recId)}`,
+  FINOPS_CHAT: '/finops/chat',
 } as const;

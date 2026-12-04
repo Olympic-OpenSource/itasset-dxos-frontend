@@ -54,6 +54,44 @@ export interface AssetItem {
   updated_at?: string | null;
 }
 
+export interface FinOpsRecommendationItem {
+  id: string;
+  asset_id: string | null;
+  asset_tag?: string | null;
+  asset_name?: string | null;
+  asset_type?: string | null;
+  recommendation_type: string;
+  current_monthly_cost: number;
+  estimated_monthly_savings: number;
+  confidence_score?: number | null;
+  rationale: string;
+  ai_model?: string | null;
+  status: string;
+  created_at?: string | null;
+  resolved_at?: string | null;
+}
+
+export interface FinOpsStatusResponse {
+  online: boolean;
+  total_savings_usd: number;
+  items: FinOpsRecommendationItem[];
+}
+
+export interface AnalyticsAssetItem {
+  id: string;
+  asset_tag?: string;
+  name: string;
+  asset_type: string;
+  status: string;
+  department_id?: string | null;
+  assigned_to?: string | null;
+  monthly_cost: number;
+  currency?: string;
+  specs?: Record<string, unknown>;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface CreateResourceRequestPayload {
   asset_type: AssetRequestType;
   asset_name: string;
@@ -160,4 +198,59 @@ export interface AuditVerifyResponse {
   broken_ids?: Array<number | string>;
   last_hash?: string | null;
   message?: string | null;
+}
+
+export interface AnalyticsUserItem {
+  id: string;
+  username: string;
+  full_name?: string | null;
+  role: string;
+  department_id?: string | null;
+  department_code?: string | null;
+  department_name?: string | null;
+  is_active: boolean;
+}
+
+export interface FinOpsExecuteResponse {
+  recommendation_id: string;
+  status: string;
+  asset_id: string | null;
+  asset_status: string | null;
+  audit_hash: string;
+}
+
+export interface FinOpsScanResponse {
+  online: boolean;
+  status?: string;
+  detected_total?: number;
+  created_count?: number;
+  skipped_existing_open?: number;
+  created_by_category?: Record<string, number>;
+  total_open_recommendations?: number;
+  total_open_monthly_savings_usd?: number;
+}
+
+export interface FinOpsChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface FinOpsChatRequestPayload {
+  message: string;
+  history: FinOpsChatMessage[];
+  context?: {
+    dashboard_view?: string;
+    selected_metric?: string | null;
+    recommendation_id?: string | null;
+    recommendation_label?: string | null;
+  };
+}
+
+export interface FinOpsChatResponse {
+  reply: string;
+  model?: string;
+  sources?: string[];
+  updated_at?: string;
+  tool_calls?: string[];
+  request_id?: string;
 }
