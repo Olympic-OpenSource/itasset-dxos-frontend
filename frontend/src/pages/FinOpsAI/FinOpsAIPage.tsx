@@ -1,29 +1,58 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Bot } from 'lucide-react';
+import { useState } from 'react';
+import type { FinOpsRecommendationItem } from '../../api/types';
 import { PageHeader } from '../../components/common/PageHeader';
-import { PlaceholderCard } from '../../components/common/PlaceholderCard';
+import { FinOpsChatbot } from './FinOpsChatbot';
+import { FinOpsDashboard } from './FinOpsDashboard';
 
 export function FinOpsAIPage() {
+  const [selectedRec, setSelectedRec] = useState<FinOpsRecommendationItem | null>(null);
+  const [contextDismissedId, setContextDismissedId] = useState<string | null>(null);
+
+  const activeContextRec =
+    selectedRec && selectedRec.id !== contextDismissedId ? selectedRec : null;
+
+  const recLabel = activeContextRec
+    ? `${activeContextRec.asset_tag || activeContextRec.asset_name || activeContextRec.id} (${activeContextRec.recommendation_type})`
+    : null;
+
+  const handleAskAssistant = (item: FinOpsRecommendationItem) => {
+    setSelectedRec(item);
+    setContextDismissedId(null);
+    const el = document.getElementById('finops-assistant-section');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         spaceTag="[I] FINOPS INTELLIGENCE"
-        title="Trợ lý FinOps AI"
-        description="Hiển thị các đề xuất tối ưu chi phí và phát hiện tài nguyên dư thừa do Plugin AI phân tích."
+        title="FinOps AI Center"
+        description="Trung tâm quản lý FinOps AI: giám sát trạng thái plugin, phân tích lãng phí, thu hồi có kiểm soát và hỏi đáp với FinOps Assistant."
       />
 
-      <PlaceholderCard
-        icon={Bot}
-        title="Không gian Trợ lý FinOps AI đang sẵn sàng tích hợp"
-        description="Phân hệ thông minh dành cho vai trò FinOps đã được cấu hình sẵn sàng. Các đề xuất từ Qdrant/Ollama và hành động thu hồi 1 chạm sẽ được triển khai ở Ngày 3."
-        targetPhase="Kế hoạch Ngày 3 (NV-16)"
-        plannedScope={[
-          'Đề xuất tối ưu chi phí Cloud & SaaS từ AI',
-          'Phát hiện tài nguyên nhàn rỗi hoặc cấp phát dư',
-          'Hỏi đáp trợ lý FinOps dựa trên dữ liệu RAG',
-          'Kích hoạt quy trình thu hồi tài nguyên 1 chạm',
-        ]}
+      <FinOpsDashboard
+        onSelectRecommendation={(item) => {
+          setSelectedRec(item);
+          if (item && item.id !== contextDismissedId) {
+            setContextDismissedId(null);
+          }
+        }}
+        onAskAssistant={handleAskAssistant}
       />
+
+      <div id="finops-assistant-section">
+        <FinOpsChatbot
+          dashboardView="finops-ai"
+          selectedRecommendationId={activeContextRec?.id ?? null}
+          selectedRecommendationLabel={recLabel}
+          onClearContext={() => {
+            if (selectedRec) {
+              setContextDismissedId(selectedRec.id);
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }
