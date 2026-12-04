@@ -24,18 +24,11 @@ import {
 import { sendFinOpsChatMessage } from '../../api/finops';
 import type { ApiError, FinOpsChatMessage } from '../../api/types';
 import { ChatMarkdown } from './ChatMarkdown';
-
-export const SUGGESTED_FINOPS_QUESTIONS: readonly string[] = [
-  'Tóm tắt chi phí IT tháng này.',
-  'Vì sao chi phí IT tăng?',
-  'Tài sản nào đang có dấu hiệu không được sử dụng?',
-  'Tôi có thể tiết kiệm chi phí ở đâu?',
-  'Tạo báo cáo tình hình tài sản IT.',
-  'Giải thích các chỉ số trên dashboard.',
-];
+import { SUGGESTED_FINOPS_QUESTIONS } from './finopsHelpers';
 
 const MAX_HISTORY_MESSAGES = 12;
-const MAX_MESSAGE_LENGTH = 2000;
+const MIN_MESSAGE_LENGTH = 2;
+const MAX_MESSAGE_LENGTH = 1000;
 
 type FeedbackRating = 'up' | 'down' | null;
 
@@ -69,7 +62,7 @@ function formatChatError(err: unknown): string {
     return apiErr?.message ?? 'Câu hỏi không hợp lệ. Vui lòng kiểm tra lại nội dung.';
   }
   if (apiErr?.status === 404 || apiErr?.status === 501) {
-    return 'Backend Chat API (/api/v1/finops/chat) chưa được triển khai trên máy chủ.';
+    return 'Backend Chat API (/api/v1/chatbot/ask) chưa được triển khai trên máy chủ.';
   }
   if (apiErr?.status === 429) {
     return 'Hệ thống đang vượt giới hạn tần suất (Rate Limit). Vui lòng thử lại sau ít giây.';
@@ -121,9 +114,14 @@ export function FinOpsChatbot({
     ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`;
   }, [inputValue]);
 
-  const dispatchMessage = async (text: string) => {
+  const dispatchMessage = async (text: string, isRetry = false) => {
     const trimmed = text.trim();
     if (!trimmed || isSending) return;
+
+    if (trimmed.length < MIN_MESSAGE_LENGTH) {
+      setErrorMessage(`Câu hỏi cần tối thiểu ${MIN_MESSAGE_LENGTH} ký tự.`);
+      return;
+    }
 
     if (trimmed.length > MAX_MESSAGE_LENGTH) {
       setErrorMessage(
@@ -147,12 +145,15 @@ export function FinOpsChatbot({
       createdAtLabel: nowLabel,
     };
 
-    const historySnapshot: FinOpsChatMessage[] = messages
+    const historySource = isRetry ? messages.slice(0, -1) : messages;
+    const historySnapshot: FinOpsChatMessage[] = historySource
       .slice(-MAX_HISTORY_MESSAGES)
       .map(({ role, content }) => ({ role, content }));
 
-    setMessages((prev) => [...prev, userEntry]);
-    setInputValue('');
+    if (!isRetry) {
+      setMessages((prev) => [...prev, userEntry]);
+      setInputValue('');
+    }
     setIsSending(true);
 
     const contextPayload =
@@ -452,7 +453,7 @@ export function FinOpsChatbot({
           {lastFailedPrompt && (
             <button
               type="button"
-              onClick={() => void dispatchMessage(lastFailedPrompt)}
+              onClick={() => void dispatchMessage(lastFailedPrompt, true)}
               className="inline-flex shrink-0 items-center gap-1 self-start rounded-md border border-red-300 bg-white px-2.5 py-1 font-medium text-[var(--color-danger)] hover:bg-red-50"
             >
               <RefreshCw className="h-3 w-3" />

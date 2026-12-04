@@ -215,7 +215,10 @@ export function SelfServicePage() {
             >
               <X className="h-4 w-4" />
             </button>
-            <RequestForm onRequestCreated={handleRequestCreated} />
+            <RequestForm
+              onRequestCreated={handleRequestCreated}
+              onClose={() => setIsRequestModalOpen(false)}
+            />
           </div>
         </div>
       )}
