@@ -5,6 +5,7 @@ import * as selfServiceApi from '../../../api/selfService';
 import type { ApiError } from '../../../api/types';
 import { MyAssets } from '../MyAssets';
 import { RequestForm } from '../RequestForm';
+import { SelfServicePage } from '../SelfServicePage';
 
 vi.mock('../../../api/selfService', () => ({
   fetchMyAssets: vi.fn(),
@@ -46,6 +47,34 @@ describe('MyAssets (Self-service [H])', () => {
     expect(screen.getByText('0.5 vCPU • 256 MB RAM')).toBeInTheDocument();
     expect(screen.getByText('Đã cấp phát (Provisioned)')).toBeInTheDocument();
     expect(screen.getByText('Sắp hết hạn')).toBeInTheDocument();
+    expect(screen.getByTestId('my-assets-scroll-container')).toHaveClass('max-h-[440px]', 'overflow-auto');
+    expect(screen.getByRole('columnheader', { name: 'Trạng thái' })).toHaveClass('sticky', 'right-0');
+  });
+
+  it('formats cloud VM specs concisely without raw JSON blowout', async () => {
+    vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValueOnce([
+      {
+        id: 'ast-cloud-1',
+        asset_tag: 'az-vm-001',
+        name: 'Azure VM az-vm-001',
+        asset_type: 'CLOUD_VM',
+        specs: {
+          vcpu: 8,
+          memory_gb: 112,
+          instance_type: 'Standard_D13_v2',
+          provider: 'azure',
+          region: 'eastus',
+        },
+        status: 'IN_USE',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+    ]);
+
+    render(<MyAssets />);
+
+    expect(await screen.findByText('Azure VM az-vm-001')).toBeInTheDocument();
+    expect(screen.getByText('8 vCPU • 112 GB RAM • Standard_D13_v2 • AZURE • eastus')).toBeInTheDocument();
+    expect(screen.getByText('Đang sử dụng')).toBeInTheDocument();
   });
 
   it('renders error state when GET /api/v1/assets fails', async () => {
@@ -177,5 +206,26 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
       });
       expect(onCreated).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('SelfServicePage modal workflow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValue([]);
+    vi.mocked(selfServiceApi.fetchMyRequests).mockResolvedValue([]);
+  });
+
+  it('opens and closes RequestForm modal from header button', async () => {
+    render(<SelfServicePage />);
+
+    const openBtn = await screen.findByRole('button', { name: /Xin cấp tài nguyên/i });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(openBtn);
+    expect(screen.getByRole('dialog', { name: 'Xin cấp tài nguyên' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng biểu mẫu xin cấp tài nguyên/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
