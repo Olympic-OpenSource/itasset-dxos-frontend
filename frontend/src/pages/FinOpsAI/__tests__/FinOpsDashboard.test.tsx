@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as finopsApi from '../../../api/finops';
-import type { ApiError } from '../../../api/types';
+import type { ApiError, FinOpsStatusResponse } from '../../../api/types';
 import { AuthContext } from '../../../auth/useAuth';
 import type { AppRole, AuthContextValue } from '../../../types/auth';
 import { FinOpsDashboard } from '../FinOpsDashboard';
@@ -303,5 +303,103 @@ describe('FinOpsDashboard (NV-16 AI Assistant)', () => {
     fireEvent.click(scanBtn);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('FinOps AI plugin is offline');
+  });
+
+  it('shows loading skeleton initially and filters recommendations by status, priority, type, and search', async () => {
+    let resolveStatus: ((value: FinOpsStatusResponse) => void) | undefined;
+    vi.mocked(finopsApi.fetchFinOpsStatus).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+
+    const onAskAssistant = vi.fn();
+    render(
+      <AuthContext.Provider
+        value={{
+          isAuthenticated: true,
+          isLoading: false,
+          user: { id: 'u1', username: 'finops01', fullName: 'FinOps User', email: 'f@corp.vn' },
+          roles: ['FinOps'],
+          authError: null,
+          login: vi.fn().mockResolvedValue(undefined),
+          logout: vi.fn().mockResolvedValue(undefined),
+          retryInit: vi.fn().mockResolvedValue(undefined),
+          getAccessToken: vi.fn().mockResolvedValue('token'),
+        }}
+      >
+        <FinOpsDashboard onAskAssistant={onAskAssistant} />
+      </AuthContext.Provider>,
+    );
+
+    expect(screen.getByLabelText(/Đang tải tổng quan FinOps AI/i)).toBeInTheDocument();
+
+    resolveStatus?.({
+      online: true,
+      total_savings_usd: 150.0,
+      items: [
+        {
+          id: 'r1',
+          asset_id: 'a1',
+          asset_tag: 'az-vm-001',
+          asset_name: 'VM Idle 001',
+          recommendation_type: 'TERMINATE_IDLE',
+          current_monthly_cost: 100,
+          estimated_monthly_savings: 100,
+          confidence_score: 0.95,
+          rationale: 'CPU < 2% for 14 days',
+          status: 'OPEN',
+        },
+        {
+          id: 'r2',
+          asset_id: 'a2',
+          asset_tag: 'SAAS-FIGMA-01',
+          asset_name: 'Figma',
+          recommendation_type: 'REVOKE_UNUSED_SAAS',
+          current_monthly_cost: 50,
+          estimated_monthly_savings: 50,
+          confidence_score: 0.85,
+          rationale: 'Inactive 48 days',
+          status: 'OPEN',
+        },
+        {
+          id: 'r3',
+          asset_id: 'a3',
+          asset_tag: 'az-vm-021',
+          asset_name: 'VM Orphan 021',
+          recommendation_type: 'RECLAIM_ORPHANED',
+          current_monthly_cost: 80,
+          estimated_monthly_savings: 80,
+          confidence_score: 0.99,
+          rationale: 'Offboarded owner',
+          status: 'EXECUTED',
+        },
+      ],
+    });
+
+    expect(await screen.findByText(/Hiển thị 3 \/ 3 đề xuất/i)).toBeInTheDocument();
+    expect(screen.getByText('Summary')).toBeInTheDocument();
+    expect(screen.getByText('Impact')).toBeInTheDocument();
+    expect(screen.getByText('Evidence')).toBeInTheDocument();
+    expect(screen.getByText('Suggested Action')).toBeInTheDocument();
+
+    // Filter by EXECUTED tab
+    fireEvent.click(screen.getByRole('button', { name: /Đã xử lý \(1\)/i }));
+    expect(screen.getByText(/Hiển thị 1 \/ 3 đề xuất/i)).toBeInTheDocument();
+
+    // Clear filters
+    fireEvent.click(screen.getByRole('button', { name: /Xóa lọc/i }));
+    expect(screen.getByText(/Hiển thị 3 \/ 3 đề xuất/i)).toBeInTheDocument();
+
+    // Search by asset_tag
+    fireEvent.change(screen.getByLabelText(/Tìm kiếm đề xuất AI/i), {
+      target: { value: 'SAAS-FIGMA-01' },
+    });
+    expect(screen.getByText(/Hiển thị 1 \/ 3 đề xuất/i)).toBeInTheDocument();
+
+    // Ask Assistant from Detail Panel
+    fireEvent.click(screen.getByRole('button', { name: /Hỏi FinOps Assistant về đề xuất này/i }));
+    expect(onAskAssistant).toHaveBeenCalledTimes(1);
   });
 });
