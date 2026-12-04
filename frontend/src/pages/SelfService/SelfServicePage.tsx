@@ -78,96 +78,100 @@ export function SelfServicePage() {
         description="Theo dõi tài sản CNTT đang nắm giữ, gửi yêu cầu cấp phát Sandbox / SaaS và xem lịch sử đơn."
       />
 
-      <div className="grid gap-6 xl:grid-cols-12">
-        <div className="space-y-6 xl:col-span-7">
-          <MyAssets />
+      <MyAssets />
 
-          {/* Request History */}
-          <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xs">
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-4">
-              <div>
-                <h2 className="text-base font-semibold text-[var(--color-text)]">
-                  Lịch sử yêu cầu của tôi
-                </h2>
-                <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                  Theo dõi trạng thái thực tế của các đơn xin cấp tài nguyên (Pending → Approved → Provisioned → Revoked).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void loadRequests()}
-                disabled={isLoadingRequests}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingRequests ? 'animate-spin' : ''}`} />
-                Làm mới
-              </button>
+      <div className="grid gap-6 xl:grid-cols-12 xl:items-start">
+        {/* Request History */}
+        <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xs xl:col-span-7">
+          <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-4">
+            <div>
+              <h2 className="text-base font-semibold text-[var(--color-text)]">
+                Lịch sử yêu cầu của tôi
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
+                Theo dõi trạng thái thực tế của các đơn xin cấp tài nguyên (Pending → Approved → Provisioned → Revoked).
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => void loadRequests()}
+              disabled={isLoadingRequests}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoadingRequests ? 'animate-spin' : ''}`} />
+              Làm mới
+            </button>
+          </div>
 
-            <div className="mt-4">
-              {isLoadingRequests && (
-                <p className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
-                  Đang tải lịch sử yêu cầu...
-                </p>
-              )}
+          <div className="mt-4">
+            {isLoadingRequests && (
+              <p className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
+                Đang tải lịch sử yêu cầu...
+              </p>
+            )}
 
-              {!isLoadingRequests && requestsError && (
-                <p className="rounded-lg bg-[var(--color-danger-soft)] p-3 text-xs text-[var(--color-danger)]">
-                  {requestsError.message}
-                </p>
-              )}
+            {!isLoadingRequests && requestsError && (
+              <p className="rounded-lg bg-[var(--color-danger-soft)] p-3 text-xs text-[var(--color-danger)]">
+                {requestsError.message}
+              </p>
+            )}
 
-              {!isLoadingRequests && !requestsError && requests.length === 0 && (
-                <p className="py-6 text-center text-xs text-[var(--color-text-muted)]">
-                  Chưa có yêu cầu nào được ghi nhận.
-                </p>
-              )}
+            {!isLoadingRequests && !requestsError && requests.length === 0 && (
+              <p className="py-6 text-center text-xs text-[var(--color-text-muted)]">
+                Chưa có yêu cầu nào được ghi nhận.
+              </p>
+            )}
 
-              {!isLoadingRequests && !requestsError && requests.length > 0 && (
-                <ul className="divide-y divide-[var(--color-border)]">
-                  {requests.map((req) => {
-                    const statusBadge = getRequestStatusLabel(req.status);
-                    const ttlDays = req.requested_specs?.ttl_days;
-                    return (
-                      <li key={req.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-[var(--color-text)]">
-                              {req.id}
-                            </span>
-                            <span className="text-xs text-[var(--color-text-muted)]">•</span>
-                            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
-                              {req.requested_specs?.asset_name || req.request_type}
-                            </span>
-                          </div>
-                          {req.justification && (
-                            <p className="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
-                              {req.justification}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-3">
-                          {typeof ttlDays === 'number' && (
-                            <span className="inline-flex items-center gap-1 text-xs text-[var(--color-text-muted)]">
-                              <Clock className="h-3.5 w-3.5" />
-                              {ttlDays} ngày
-                            </span>
-                          )}
+            {!isLoadingRequests && !requestsError && requests.length > 0 && (
+              <ul
+                data-testid="request-history-scroll"
+                className="max-h-[380px] divide-y divide-[var(--color-border)] overflow-y-auto pr-1"
+              >
+                {requests.map((req) => {
+                  const statusBadge = getRequestStatusLabel(req.status);
+                  const ttlDays = req.requested_specs?.ttl_days;
+                  const shortId = req.id.length > 12 ? `${req.id.slice(0, 8)}…` : req.id;
+                  return (
+                    <li key={req.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[var(--color-text)]">
+                            {req.requested_specs?.asset_name || req.request_type}
+                          </span>
                           <span
-                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${statusBadge.className}`}
+                            className="font-mono text-[11px] text-[var(--color-text-muted)]"
+                            title={req.id}
                           >
-                            {statusBadge.label}
+                            #{shortId}
                           </span>
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </section>
-        </div>
+                        {req.justification && (
+                          <p className="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
+                            {req.justification}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-3">
+                        {typeof ttlDays === 'number' && (
+                          <span className="inline-flex items-center gap-1 text-xs text-[var(--color-text-muted)]">
+                            <Clock className="h-3.5 w-3.5" />
+                            {ttlDays} ngày
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${statusBadge.className}`}
+                        >
+                          {statusBadge.label}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
 
         <div className="xl:col-span-5">
           <RequestForm onRequestCreated={handleRequestCreated} />
