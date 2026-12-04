@@ -16,12 +16,19 @@ export function FinOpsAIPage() {
     ? `${activeContextRec.asset_tag || activeContextRec.asset_name || activeContextRec.id} (${activeContextRec.recommendation_type})`
     : null;
 
+  const handleAskAssistant = (item: FinOpsRecommendationItem) => {
+    setSelectedRec(item);
+    setContextDismissedId(null);
+    const el = document.getElementById('finops-assistant-section');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         spaceTag="[I] FINOPS INTELLIGENCE"
-        title="Trợ lý FinOps AI"
-        description="Giám sát trạng thái Plugin AI, phân tích chi phí với FinOps Assistant và thực thi thu hồi 1 chạm."
+        title="FinOps AI Center"
+        description="Trung tâm quản lý FinOps AI: giám sát trạng thái plugin, phân tích lãng phí, thu hồi có kiểm soát và hỏi đáp với FinOps Assistant."
       />
 
       <FinOpsDashboard
@@ -31,17 +38,21 @@ export function FinOpsAIPage() {
             setContextDismissedId(null);
           }
         }}
+        onAskAssistant={handleAskAssistant}
       />
-      <FinOpsChatbot
-        dashboardView="finops-ai"
-        selectedRecommendationId={activeContextRec?.id ?? null}
-        selectedRecommendationLabel={recLabel}
-        onClearContext={() => {
-          if (selectedRec) {
-            setContextDismissedId(selectedRec.id);
-          }
-        }}
-      />
+
+      <div id="finops-assistant-section">
+        <FinOpsChatbot
+          dashboardView="finops-ai"
+          selectedRecommendationId={activeContextRec?.id ?? null}
+          selectedRecommendationLabel={recLabel}
+          onClearContext={() => {
+            if (selectedRec) {
+              setContextDismissedId(selectedRec.id);
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }

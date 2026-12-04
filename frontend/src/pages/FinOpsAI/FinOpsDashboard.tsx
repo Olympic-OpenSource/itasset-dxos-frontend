@@ -4,14 +4,14 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Filter,
   Loader2,
   Power,
   RefreshCw,
   ScanSearch,
-  Shield,
-  Zap,
+  Search,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   executeFinOpsRecommendation,
   fetchFinOpsStatus,
@@ -25,55 +25,33 @@ import type {
 } from '../../api/types';
 import { hasAnyRole } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
+import {
+  computeFinOpsOverview,
+  formatTypeLabel,
+  getCategoryKey,
+  getPriorityBadge,
+  getPriorityLevel,
+  type PriorityLevel,
+  type RecommendationCategoryKey,
+} from './finopsHelpers';
+import { RecommendationDetailPanel } from './RecommendationDetailPanel';
 
 type PluginConnectionState = 'LOADING' | 'ONLINE' | 'OFFLINE' | 'ERROR';
+type StatusFilter = 'ALL' | 'OPEN' | 'EXECUTED';
+type PriorityFilter = 'ALL' | PriorityLevel;
+type TypeFilter = 'ALL' | RecommendationCategoryKey;
 
 const POLL_INTERVAL_MS = 3000;
 
-function formatTypeLabel(recType: string): string {
-  const upper = recType.toUpperCase();
-  if (upper.includes('IDLE') || upper.includes('RIGHTSIZE')) {
-    return 'Máy chủ nhàn rỗi (Idle)';
-  }
-  if (upper.includes('SAAS')) return 'Bản quyền SaaS chưa dùng';
-  if (upper.includes('ORPHAN')) return 'Tài sản vô chủ / Offboarded';
-  return recType;
-}
-
-function getPriorityBadge(item: FinOpsRecommendationItem): {
-  label: string;
-  className: string;
-} {
-  const upper = item.recommendation_type.toUpperCase();
-  const score = typeof item.confidence_score === 'number' ? item.confidence_score : 0;
-  if (upper.includes('ORPHAN') || score >= 0.9) {
-    return {
-      label: 'Ưu tiên cao',
-      className:
-        'border-red-200 bg-[var(--color-danger-soft)] text-[var(--color-danger)]',
-    };
-  }
-  return {
-    label: 'Trung bình',
-    className:
-      'border-amber-200 bg-[var(--color-warning-soft)] text-[var(--color-warning)]',
-  };
-}
-
-function extractPolicyCitation(rationale: string): string | null {
-  const match = rationale.match(/\|\s*Policy:\s*([^\]\n]+)/i);
-  if (match && match[1]) {
-    const cleaned = match[1].trim();
-    return cleaned || null;
-  }
-  return null;
-}
-
 interface FinOpsDashboardProps {
   onSelectRecommendation?: (item: FinOpsRecommendationItem | null) => void;
+  onAskAssistant?: (item: FinOpsRecommendationItem) => void;
 }
 
-export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps = {}) {
+export function FinOpsDashboard({
+  onSelectRecommendation,
+  onAskAssistant,
+}: FinOpsDashboardProps = {}) {
   const { roles } = useAuth();
   const canExecute = hasAnyRole(roles, ['FinOps', 'IT_Admin']);
 
@@ -81,11 +59,17 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
   const [totalSavingsUsd, setTotalSavingsUsd] = useState<number>(0);
   const [items, setItems] = useState<FinOpsRecommendationItem[]>([]);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [lastScanAt, setLastScanAt] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<FinOpsScanResponse | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>('ALL');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<FinOpsRecommendationItem | null>(null);
@@ -151,6 +135,7 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
       const res = await triggerFinOpsScan();
       if (!mountedRef.current) return;
       setScanResult(res);
+      setLastScanAt(new Date().toLocaleTimeString('vi-VN'));
       await pollStatus();
     } catch (err: unknown) {
       if (!mountedRef.current) return;
@@ -165,7 +150,40 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
     }
   };
 
-  const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (statusFilter !== 'ALL' && item.status.toUpperCase() !== statusFilter) {
+        return false;
+      }
+      if (priorityFilter !== 'ALL' && getPriorityLevel(item) !== priorityFilter) {
+        return false;
+      }
+      if (typeFilter !== 'ALL' && getCategoryKey(item.recommendation_type) !== typeFilter) {
+        return false;
+      }
+      if (q) {
+        const haystack = [
+          item.asset_tag ?? '',
+          item.asset_name ?? '',
+          item.asset_id ?? '',
+          item.recommendation_type,
+          item.rationale,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [items, statusFilter, priorityFilter, typeFilter, searchQuery]);
+
+  const selectedItem =
+    filteredItems.find((i) => i.id === selectedId) ??
+    items.find((i) => i.id === selectedId) ??
+    null;
 
   useEffect(() => {
     onSelectRecommendation?.(selectedItem);
@@ -202,28 +220,20 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
     }
   };
 
-  const openCount = items.filter((i) => i.status.toUpperCase() === 'OPEN').length;
-  const executedItems = items.filter((i) => i.status.toUpperCase() === 'EXECUTED');
-  const actualSavingsUsd = executedItems.reduce(
-    (sum, item) => sum + (Number(item.estimated_monthly_savings) || 0),
-    0,
+  const overview = useMemo(
+    () => computeFinOpsOverview(items, totalSavingsUsd),
+    [items, totalSavingsUsd],
   );
-  const idleCount = items.filter((i) => {
-    const t = i.recommendation_type.toUpperCase();
-    return t.includes('IDLE') || t.includes('RIGHTSIZE');
-  }).length;
-  const offboardedCount = items.filter((i) =>
-    i.recommendation_type.toUpperCase().includes('ORPHAN'),
-  ).length;
-  const saasCount = items.filter((i) =>
-    i.recommendation_type.toUpperCase().includes('SAAS'),
-  ).length;
 
-  const extractedPolicy = selectedItem ? extractPolicyCitation(selectedItem.rationale) : null;
+  const hasActiveFilters =
+    statusFilter !== 'ALL' ||
+    priorityFilter !== 'ALL' ||
+    typeFilter !== 'ALL' ||
+    searchQuery.trim().length > 0;
 
   return (
     <div className="space-y-6">
-      {/* AI Plugin Status Banner */}
+      {/* 1. Plugin Status Banner */}
       <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
@@ -269,8 +279,10 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
                 )}
               </div>
               <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                Tự động kiểm tra mỗi 3 giây qua <code className="font-mono">/api/v1/finops/status</code>
-                {lastUpdated ? ` • Cập nhật lúc: ${lastUpdated}` : ''}
+                Plugin: <code className="font-mono">plugin-finops-ai</code> • Kiểm tra mỗi 3s qua{' '}
+                <code className="font-mono">/api/v1/finops/status</code>
+                {lastUpdated ? ` • Đồng bộ: ${lastUpdated}` : ''}
+                {lastScanAt ? ` • Quét gần nhất: ${lastScanAt}` : ''}
               </p>
             </div>
           </div>
@@ -313,7 +325,7 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
 
         {pluginState === 'OFFLINE' && (
           <div className="mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3.5 text-xs text-[var(--color-text-secondary)]">
-            Plugin FinOps AI chưa kích hoạt (<code className="font-mono">docker compose --profile plugin-finops up -d</code>). Hệ thống Core vẫn hoạt động bình thường.
+            Plugin FinOps AI chưa kích hoạt (<code className="font-mono">docker compose --profile plugin-finops up -d</code>). Hệ thống Core vẫn hoạt động bình thường. (Bật/tắt plugin hiện quản lý qua Docker profile vì Backend chưa có API toggle trên UI.)
           </div>
         )}
 
@@ -342,47 +354,72 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
         )}
       </section>
 
-      {/* Summary KPIs */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
-          <p className="text-xs font-medium text-[var(--color-text-muted)]">Đề xuất đang mở (OPEN)</p>
-          <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">{openCount}</p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            Idle: {idleCount} • Offboarded: {offboardedCount} • SaaS: {saasCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
-          <p className="text-xs font-medium text-[var(--color-text-muted)]">
-            Tiết kiệm ước tính / tháng
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[var(--color-success)]">
-            ${totalSavingsUsd.toFixed(2)}
-          </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            Expected Savings (USD • OPEN)
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
-          <p className="text-xs font-medium text-[var(--color-text-muted)]">
-            Tiết kiệm thực tế (EXECUTED)
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">
-            {executedItems.length > 0 ? `$${actualSavingsUsd.toFixed(2)}` : '—'}
-          </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            {executedItems.length > 0
-              ? `${executedItems.length} tài sản đã xác nhận thu hồi`
-              : 'Chưa có dữ liệu xác nhận'}
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
-          <p className="text-xs font-medium text-[var(--color-text-muted)]">Tổng bản ghi AI</p>
-          <p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">{items.length}</p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            Nguồn: PostgreSQL + Ollama + Qdrant
-          </p>
-        </div>
-      </section>
+      {/* 2. Overview & Savings Summary (Estimated vs Approved vs Realized) */}
+      {pluginState === 'LOADING' ? (
+        <section
+          aria-label="Đang tải tổng quan FinOps AI"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {[1, 2, 3, 4].map((idx) => (
+            <div
+              key={idx}
+              className="h-24 animate-pulse rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-4"
+            />
+          ))}
+        </section>
+      ) : (
+        <section
+          aria-label="Tổng quan đề xuất và tiết kiệm FinOps"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+            <p className="text-xs font-medium text-[var(--color-text-muted)]">
+              Tổng đề xuất AI ({overview.totalCount})
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">
+              {overview.openCount} cần xem xét
+            </p>
+            <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+              Idle: {overview.idleCount} • Offboarded: {overview.offboardedCount} • SaaS:{' '}
+              {overview.saasCount}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+            <p className="text-xs font-medium text-[var(--color-text-muted)]">
+              Estimated Savings (OPEN)
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[var(--color-success)]">
+              ${overview.estimatedSavingsUsd.toFixed(2)}
+            </p>
+            <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+              Chi phí đang tối ưu: ${overview.optimizableCurrentCostUsd.toFixed(2)} USD/tháng
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+            <p className="text-xs font-medium text-[var(--color-text-muted)]">Approved Savings</p>
+            <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">—</p>
+            <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+              Backend chưa tách bước Approved riêng (dùng OPEN → EXECUTED)
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs">
+            <p className="text-xs font-medium text-[var(--color-text-muted)]">
+              Realized Savings (EXECUTED)
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">
+              {overview.executedCount > 0 ? `$${overview.realizedSavingsUsd.toFixed(2)}` : '—'}
+            </p>
+            <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+              {overview.executedCount > 0
+                ? `${overview.executedCount} tài sản đã xác nhận thu hồi`
+                : 'Chưa có dữ liệu xác nhận'}
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* Execution Feedback */}
       {executeError && (
@@ -418,23 +455,111 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
         </div>
       )}
 
-      {/* Main Split: Recommendations List + Detail Panel */}
+      {/* 3. Filtering & Search Toolbar */}
+      <section
+        aria-label="Bộ lọc đề xuất AI"
+        className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xs"
+      >
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc theo trạng thái">
+            {(
+              [
+                { key: 'ALL', label: `Tất cả (${items.length})` },
+                { key: 'OPEN', label: `Cần xem xét (${overview.openCount})` },
+                { key: 'EXECUTED', label: `Đã xử lý (${overview.executedCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  statusFilter === tab.key
+                    ? 'bg-[var(--color-primary)] text-white'
+                    : 'bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-text-muted)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm mã tài sản, lý do..."
+                aria-label="Tìm kiếm đề xuất AI"
+                className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+              />
+            </div>
+
+            <select
+              aria-label="Lọc theo mức độ ưu tiên"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as PriorityFilter)}
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text)]"
+            >
+              <option value="ALL">Mọi mức ưu tiên</option>
+              <option value="HIGH">Ưu tiên cao</option>
+              <option value="MEDIUM">Trung bình</option>
+            </select>
+
+            <select
+              aria-label="Lọc theo loại đề xuất"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text)]"
+            >
+              <option value="ALL">Mọi loại đề xuất</option>
+              <option value="IDLE">Máy chủ nhàn rỗi (Idle)</option>
+              <option value="ORPHANED">Vô chủ / Offboarded</option>
+              <option value="SAAS">Bản quyền SaaS</option>
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('ALL');
+                  setPriorityFilter('ALL');
+                  setTypeFilter('ALL');
+                  setSearchQuery('');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <Filter className="h-3 w-3" />
+                Xóa lọc
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
+          Hiển thị {filteredItems.length} / {items.length} đề xuất (lọc cục bộ trên dữ liệu đã tải; Backend chưa hỗ trợ phân trang/lọc server-side).
+        </p>
+      </section>
+
+      {/* 4. Main Split: Recommendations List + Structured Detail Panel */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Recommendations List */}
         <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs lg:col-span-7">
           <h3 className="border-b border-[var(--color-border)] pb-3 text-sm font-semibold text-[var(--color-text)]">
             Danh sách tài nguyên AI đề xuất tối ưu
           </h3>
 
-          {items.length === 0 ? (
+          {filteredItems.length === 0 ? (
             <div className="py-10 text-center text-xs text-[var(--color-text-muted)]">
-              {pluginState === 'ONLINE'
-                ? 'Không có đề xuất lãng phí nào từ FinOps AI.'
-                : 'Chưa có dữ liệu đề xuất khi Plugin AI chưa Online.'}
+              {items.length > 0
+                ? 'Không có đề xuất nào khớp với bộ lọc hiện tại.'
+                : pluginState === 'ONLINE'
+                  ? 'Không có đề xuất lãng phí nào từ FinOps AI.'
+                  : 'Chưa có dữ liệu đề xuất khi Plugin AI chưa Online.'}
             </div>
           ) : (
             <ul className="mt-3 divide-y divide-[var(--color-border)]">
-              {items.map((item) => {
+              {filteredItems.map((item) => {
                 const isSelected = item.id === selectedId;
                 const isOpen = item.status.toUpperCase() === 'OPEN';
                 const priority = getPriorityBadge(item);
@@ -496,98 +621,16 @@ export function FinOpsDashboard({ onSelectRecommendation }: FinOpsDashboardProps
           )}
         </section>
 
-        {/* Detail & One-click Reclaim Panel */}
-        <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs lg:col-span-5">
-          <h3 className="border-b border-[var(--color-border)] pb-3 text-sm font-semibold text-[var(--color-text)]">
-            Chi tiết khuyến nghị &amp; Thu hồi
-          </h3>
-
-          {!selectedItem ? (
-            <p className="py-10 text-center text-xs text-[var(--color-text-muted)]">
-              Chọn một khuyến nghị từ danh sách để xem chi tiết và bằng chứng AI.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-4 text-xs">
-              <dl className="space-y-2">
-                {selectedItem.asset_tag && (
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-[var(--color-text-muted)]">Mã tài sản</dt>
-                    <dd className="font-mono font-semibold text-[var(--color-text)]">
-                      {selectedItem.asset_tag}
-                    </dd>
-                  </div>
-                )}
-                {selectedItem.asset_name && (
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-[var(--color-text-muted)]">Tên tài nguyên</dt>
-                    <dd className="text-right font-medium text-[var(--color-text)]">
-                      {selectedItem.asset_name}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--color-text-muted)]">Asset ID</dt>
-                  <dd className="font-mono text-[var(--color-text)]">
-                    {selectedItem.asset_id ?? '—'}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--color-text-muted)]">Chi phí hiện tại</dt>
-                  <dd className="font-medium text-[var(--color-text)]">
-                    ${Number(selectedItem.current_monthly_cost).toFixed(2)}/tháng
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--color-text-muted)]">Tiết kiệm ước tính</dt>
-                  <dd className="font-bold text-[var(--color-success)]">
-                    ${Number(selectedItem.estimated_monthly_savings).toFixed(2)}/tháng
-                  </dd>
-                </div>
-                {selectedItem.ai_model && (
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-[var(--color-text-muted)]">Mô hình AI</dt>
-                    <dd className="font-mono text-[var(--color-text)]">{selectedItem.ai_model}</dd>
-                  </div>
-                )}
-              </dl>
-
-              <div>
-                <p className="font-medium text-[var(--color-text-muted)]">Lý do &amp; Bằng chứng AI</p>
-                <p className="mt-1 rounded-lg bg-[var(--color-surface-muted)] p-3 leading-relaxed text-[var(--color-text)]">
-                  {selectedItem.rationale}
-                </p>
-              </div>
-
-              {/* Policy / ISO 27001 Reference parsed from RAG rationale */}
-              <div className="rounded-lg border border-[var(--color-border)] bg-slate-50 p-3">
-                <div className="flex items-center gap-1.5 font-semibold text-[var(--color-text)]">
-                  <Shield className="h-3.5 w-3.5 text-[var(--color-primary)]" />
-                  <span>Tham chiếu quy chế &amp; ISO 27001</span>
-                </div>
-                <p className="mt-1 leading-relaxed text-[var(--color-text-secondary)]">
-                  {extractedPolicy
-                    ? extractedPolicy
-                    : 'Không tìm thấy căn cứ phù hợp trong kho tài liệu hiện có (hoặc chưa kèm trích dẫn RAG từ Backend).'}
-                </p>
-              </div>
-
-              {canExecute && selectedItem.status.toUpperCase() === 'OPEN' && (
-                <button
-                  type="button"
-                  disabled={executingId === selectedItem.id}
-                  onClick={() => setConfirmTarget(selectedItem)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-danger)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-50"
-                >
-                  <Zap className="h-4 w-4" />
-                  Thực thi thu hồi 1 chạm
-                </button>
-              )}
-            </div>
-          )}
-        </section>
+        <RecommendationDetailPanel
+          item={selectedItem}
+          canExecute={canExecute}
+          executingId={executingId}
+          onRequestReclaim={(target) => setConfirmTarget(target)}
+          onAskAssistant={onAskAssistant}
+        />
       </div>
 
-      {/* Reclaim Confirmation Dialog */}
+      {/* Controlled Reclaim Confirmation Dialog */}
       {confirmTarget && (
         <div
           role="dialog"
