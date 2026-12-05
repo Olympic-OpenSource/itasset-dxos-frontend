@@ -31,8 +31,8 @@ jobs:
 
       - name: Run Gitleaks secret scan
         run: |
-          docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:latest \
-            dir /repo --verbose --redact
+          docker run --rm -w /repo -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:latest \
+            dir . --verbose --redact
 
   validate-frontend:
     name: Lint, Typecheck, Test & Build
