@@ -5,6 +5,7 @@ import * as finopsApi from '../../../api/finops';
 import type { ApiError, FinOpsStatusResponse } from '../../../api/types';
 import { AuthContext } from '../../../auth/useAuth';
 import type { AppRole, AuthContextValue } from '../../../types/auth';
+import { FinOpsAIPage } from '../FinOpsAIPage';
 import { FinOpsDashboard } from '../FinOpsDashboard';
 
 vi.mock('../../../api/finops', () => ({
@@ -12,6 +13,7 @@ vi.mock('../../../api/finops', () => ({
   fetchFinOpsRecommendations: vi.fn(),
   triggerFinOpsScan: vi.fn(),
   executeFinOpsRecommendation: vi.fn(),
+  sendFinOpsChatMessage: vi.fn(),
 }));
 
 function renderDashboard(roles: AppRole[] = ['FinOps']) {
@@ -379,6 +381,7 @@ describe('FinOpsDashboard (NV-16 AI Assistant)', () => {
     });
 
     expect(await screen.findByText(/Hiển thị 3 \/ 3 đề xuất/i)).toBeInTheDocument();
+    expect(screen.getByTestId('recommendations-scroll-list')).toHaveClass('max-h-[520px]', 'overflow-y-auto');
     expect(screen.getByText('Summary')).toBeInTheDocument();
     expect(screen.getByText('Impact')).toBeInTheDocument();
     expect(screen.getByText('Evidence')).toBeInTheDocument();
@@ -401,5 +404,40 @@ describe('FinOpsDashboard (NV-16 AI Assistant)', () => {
     // Ask Assistant from Detail Panel
     fireEvent.click(screen.getByRole('button', { name: /Hỏi FinOps Assistant về đề xuất này/i }));
     expect(onAskAssistant).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles floating FinOps Assistant widget from bottom-right button', async () => {
+    vi.mocked(finopsApi.fetchFinOpsStatus).mockResolvedValueOnce({
+      online: true,
+      total_savings_usd: 0,
+      items: [],
+    });
+
+    const authValue: AuthContextValue = {
+      isAuthenticated: true,
+      isLoading: false,
+      user: { id: 'u1', username: 'finops01', fullName: 'FinOps User', email: 'f@corp.vn' },
+      roles: ['FinOps'],
+      authError: null,
+      login: vi.fn().mockResolvedValue(undefined),
+      logout: vi.fn().mockResolvedValue(undefined),
+      retryInit: vi.fn().mockResolvedValue(undefined),
+      getAccessToken: vi.fn().mockResolvedValue('token'),
+    };
+
+    render(
+      <AuthContext.Provider value={authValue}>
+        <FinOpsAIPage />
+      </AuthContext.Provider>,
+    );
+
+    const launcher = await screen.findByRole('button', { name: /Mở FinOps Assistant/i });
+    expect(screen.queryByRole('dialog', { name: 'FinOps Assistant' })).not.toBeInTheDocument();
+
+    fireEvent.click(launcher);
+    expect(screen.getByRole('dialog', { name: 'FinOps Assistant' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng cửa sổ FinOps Assistant/i }));
+    expect(screen.queryByRole('dialog', { name: 'FinOps Assistant' })).not.toBeInTheDocument();
   });
 });
