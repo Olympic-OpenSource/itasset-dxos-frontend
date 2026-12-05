@@ -6,7 +6,6 @@ import {
   Laptop,
   Lock,
   LogIn,
-  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
 import { envConfig } from '../../config/env';
@@ -47,9 +46,11 @@ export function LoginPage() {
       <header className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-4">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--color-primary)] text-white shadow-xs">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="ITAsset DX-OS Logo"
+              className="h-10 w-10 shrink-0 rounded-lg object-contain"
+            />
             <div>
               <p className="text-sm font-semibold tracking-tight text-[var(--color-text)]">
                 ITAsset DX-OS
