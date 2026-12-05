@@ -15,7 +15,7 @@ import {
   ensureFreshToken,
   getKeycloakInstance,
   initKeycloakOnce,
-  resetKeycloakInit,
+  reconnectKeycloak,
 } from './keycloak';
 import { extractRolesFromToken } from './permissions';
 import { AuthContext } from './useAuth';
@@ -71,50 +71,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const bindKeycloakListeners = useCallback(() => {
+    const kc = getKeycloakInstance();
+
+    kc.onAuthSuccess = () => {
+      syncAuthState();
+    };
+    kc.onAuthRefreshSuccess = () => {
+      syncAuthState();
+    };
+    kc.onAuthError = () => {
+      if (!mountedRef.current) return;
+      setIsAuthenticated(false);
+      setUser(null);
+      setRoles([]);
+      setAuthError('Xác thực Keycloak thất bại. Vui lòng thử đăng nhập lại.');
+    };
+    kc.onAuthRefreshError = () => {
+      if (!mountedRef.current) return;
+      setIsAuthenticated(false);
+      setUser(null);
+      setRoles([]);
+      setAuthError('Phiên đăng nhập đã hết hạn và không thể làm mới token. Vui lòng đăng nhập lại.');
+    };
+    kc.onAuthLogout = () => {
+      if (!mountedRef.current) return;
+      setIsAuthenticated(false);
+      setUser(null);
+      setRoles([]);
+    };
+    kc.onTokenExpired = () => {
+      void ensureFreshToken(30).catch(() => {
+        if (!mountedRef.current) return;
+        setIsAuthenticated(false);
+        setUser(null);
+        setRoles([]);
+        setAuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      });
+    };
+  }, [syncAuthState]);
+
   const runInitialization = useCallback(async () => {
     try {
       await initKeycloakOnce();
       if (!mountedRef.current) {
         return;
       }
-      const kc = getKeycloakInstance();
-
-      kc.onAuthSuccess = () => {
-        syncAuthState();
-      };
-      kc.onAuthRefreshSuccess = () => {
-        syncAuthState();
-      };
-      kc.onAuthError = () => {
-        if (!mountedRef.current) return;
-        setIsAuthenticated(false);
-        setUser(null);
-        setRoles([]);
-        setAuthError('Xác thực Keycloak thất bại. Vui lòng thử đăng nhập lại.');
-      };
-      kc.onAuthRefreshError = () => {
-        if (!mountedRef.current) return;
-        setIsAuthenticated(false);
-        setUser(null);
-        setRoles([]);
-        setAuthError('Phiên đăng nhập đã hết hạn và không thể làm mới token. Vui lòng đăng nhập lại.');
-      };
-      kc.onAuthLogout = () => {
-        if (!mountedRef.current) return;
-        setIsAuthenticated(false);
-        setUser(null);
-        setRoles([]);
-      };
-      kc.onTokenExpired = () => {
-        void ensureFreshToken(30).catch(() => {
-          if (!mountedRef.current) return;
-          setIsAuthenticated(false);
-          setUser(null);
-          setRoles([]);
-          setAuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-        });
-      };
-
+      bindKeycloakListeners();
       syncAuthState();
     } catch (error: unknown) {
       if (!mountedRef.current) {
@@ -129,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
       }
     }
-  }, [syncAuthState]);
+  }, [bindKeycloakListeners, syncAuthState]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -162,9 +165,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const retryInit = useCallback(async () => {
     setIsLoading(true);
     setAuthError(null);
-    resetKeycloakInit();
-    await runInitialization();
-  }, [runInitialization]);
+    try {
+      await reconnectKeycloak();
+      if (!mountedRef.current) {
+        return;
+      }
+      bindKeycloakListeners();
+      syncAuthState();
+    } catch (error: unknown) {
+      if (!mountedRef.current) {
+        return;
+      }
+      setIsAuthenticated(false);
+      setUser(null);
+      setRoles([]);
+      setAuthError(formatKeycloakError(error));
+    } finally {
+      if (mountedRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [bindKeycloakListeners, syncAuthState]);
 
   const getAccessToken = useCallback(async () => {
     try {
