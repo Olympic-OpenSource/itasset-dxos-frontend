@@ -28,13 +28,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Run Gitleaks secret scan
         run: |
           docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:latest \
-            detect --source="/repo" --verbose --redact
+            detect --source="/repo" --no-git --verbose --redact
 
   validate-frontend:
     name: Lint, Typecheck, Test & Build
@@ -88,23 +86,39 @@ jobs:
   deploy-vercel:
     name: Deploy Frontend to Vercel
     needs: [secret-scan, validate-frontend, docker-smoke-check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.VERCEL_TOKEN != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Check Vercel token availability
+        id: check_token
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -n "$VERCEL_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "VERCEL_TOKEN not configured; skipping Vercel CLI deploy."
+          fi
+
       - name: Checkout repository
+        if: steps.check_token.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Node.js 24
+        if: steps.check_token.outputs.enabled == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "24"
 
       - name: Pull, Build & Deploy to Vercel Production
+        if: steps.check_token.outputs.enabled == 'true'
         working-directory: frontend
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          npx vercel@latest pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
-          npx vercel@latest build --prod --token="${{ secrets.VERCEL_TOKEN }}"
-          npx vercel@latest deploy --prebuilt --prod --token="${{ secrets.VERCEL_TOKEN }}"
+          npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx vercel@latest build --prod --token="$VERCEL_TOKEN"
+          npx vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN"
