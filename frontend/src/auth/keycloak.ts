@@ -42,6 +42,7 @@ export function initKeycloakOnce(): Promise<boolean> {
     return authenticated;
   })().catch((error: unknown) => {
     initPromise = null;
+    keycloakInstance = null;
     throw error;
   });
 
@@ -51,11 +52,14 @@ export function initKeycloakOnce(): Promise<boolean> {
 export async function assertKeycloakReachable(): Promise<void> {
   const wellKnownUrl = `${envConfig.keycloakUrl}/realms/${envConfig.keycloakRealm}/.well-known/openid-configuration`;
   try {
+    // Use no-cors so browser CORS on Keycloak's discovery endpoint does not block kc.login() redirect,
+    // while genuine network failures / connection refused still reject and trigger the error screen.
     const response = await fetch(wellKnownUrl, {
       method: 'GET',
+      mode: 'no-cors',
       signal: AbortSignal.timeout(3000),
     });
-    if (!response.ok) {
+    if (response.type !== 'opaque' && !response.ok) {
       throw new Error(`Keycloak trả về HTTP ${response.status}`);
     }
   } catch {
@@ -67,6 +71,7 @@ export async function assertKeycloakReachable(): Promise<void> {
 
 export function resetKeycloakInit(): void {
   initPromise = null;
+  keycloakInstance = null;
 }
 
 /**
