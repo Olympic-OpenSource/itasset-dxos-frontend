@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { AlertTriangle, CheckCircle2, Loader2, Send, ShieldAlert } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { createResourceRequest } from '../../api/selfService';
+import { useEffect, useState, type FormEvent } from 'react';
+import { createResourceRequest, fetchSandboxQuote } from '../../api/selfService';
 import type {
   ApiError,
   AssetRequestType,
   CreateResourceRequestResponse,
   ResourceRequestItem,
+  SandboxQuote,
 } from '../../api/types';
 
 interface SandboxPreset {
@@ -55,6 +56,56 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<ApiError | null>(null);
   const [successResponse, setSuccessResponse] = useState<CreateResourceRequestResponse | null>(null);
+  const [quote, setQuote] = useState<SandboxQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const parsedTtl = Number(ttlDays);
+    const parsedCpu = assetType === 'sandbox' ? Number(cpu) : 0.5;
+    const parsedRam = assetType === 'sandbox' ? Number(memoryMb) : 256;
+    const configReady =
+      Number.isInteger(parsedTtl) &&
+      parsedTtl > 0 &&
+      parsedTtl <= 14 &&
+      Number.isFinite(parsedCpu) &&
+      parsedCpu > 0 &&
+      parsedCpu <= 4 &&
+      Number.isFinite(parsedRam) &&
+      parsedRam > 0 &&
+      parsedRam <= 4096;
+    if (!configReady) {
+      setQuote(null);
+      setQuoteLoading(false);
+      setQuoteError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setQuoteLoading(true);
+    const timer = window.setTimeout(() => {
+      void fetchSandboxQuote({ cpu: parsedCpu, memory_mb: parsedRam, ttl_days: parsedTtl })
+        .then((next) => {
+          if (cancelled) return;
+          setQuote(next);
+          setQuoteError(null);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          const mapped = err as ApiError;
+          setQuote(null);
+          setQuoteError(mapped?.message ?? 'Không tải được báo giá từ cloud_pricing.');
+        })
+        .finally(() => {
+          if (!cancelled) setQuoteLoading(false);
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [assetType, cpu, memoryMb, ttlDays]);
 
   const handlePresetChange = (presetId: string) => {
     setSandboxPreset(presetId);
@@ -108,6 +159,9 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
     setSuccessResponse(null);
 
     if (!validate()) {
+      return;
+    }
+    if (quoteLoading || quoteError || !quote?.available || !quote.within_budget) {
       return;
     }
 
@@ -334,8 +388,19 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
                   min="0.1"
                   value={cpu}
                   onChange={(e) => {
-                    setCpu(e.target.value);
+                    const next = e.target.value;
+                    setCpu(next);
                     setSandboxPreset('custom');
+                    const parsed = Number(next);
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      cpu:
+                        !Number.isFinite(parsed) || parsed <= 0
+                          ? 'Số vCPU phải lớn hơn 0.'
+                          : parsed > 4
+                            ? 'Số vCPU tối đa là 4 vCPU theo quy chế Poka-yoke.'
+                            : undefined,
+                    }));
                   }}
                   className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                 />
@@ -355,8 +420,19 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
                   min="64"
                   value={memoryMb}
                   onChange={(e) => {
-                    setMemoryMb(e.target.value);
+                    const next = e.target.value;
+                    setMemoryMb(next);
                     setSandboxPreset('custom');
+                    const parsed = Number(next);
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      memory_mb:
+                        !Number.isFinite(parsed) || parsed <= 0
+                          ? 'Dung lượng RAM (MB) phải lớn hơn 0.'
+                          : parsed > 4096
+                            ? 'Dung lượng RAM tối đa là 4096 MB theo quy chế Poka-yoke.'
+                            : undefined,
+                    }));
                   }}
                   className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                 />
@@ -402,7 +478,20 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
             type="number"
             min="1"
             value={ttlDays}
-            onChange={(e) => setTtlDays(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setTtlDays(next);
+              const parsed = Number(next);
+              setFieldErrors((prev) => ({
+                ...prev,
+                ttl_days:
+                  !Number.isInteger(parsed) || parsed <= 0
+                    ? 'Thời hạn sử dụng phải là số nguyên dương (tính theo ngày).'
+                    : parsed > 14
+                      ? 'Thời hạn sử dụng tối đa là 14 ngày theo quy chế.'
+                      : undefined,
+              }));
+            }}
             className="mt-1.5 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
           />
           {fieldErrors.ttl_days && (
@@ -431,9 +520,17 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
           )}
         </div>
 
+        <SandboxQuotePanel quote={quote} loading={quoteLoading} error={quoteError} />
+
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={
+            isSubmitting ||
+            quoteLoading ||
+            Boolean(quoteError) ||
+            !quote?.available ||
+            !quote.within_budget
+          }
           className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? (
@@ -450,5 +547,110 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
         </button>
       </form>
     </section>
+  );
+}
+
+function formatUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return '—';
+  }
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
+}
+
+function SandboxQuotePanel({
+  quote,
+  loading,
+  error,
+}: {
+  quote: SandboxQuote | null;
+  loading: boolean;
+  error: string | null;
+}) {
+  return (
+    <div
+      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]/60 p-4"
+      data-testid="sandbox-quote"
+    >
+      <p className="text-sm font-semibold text-[var(--color-text)]">Báo giá sandbox</p>
+      <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+        Đơn giá lấy từ bảng cloud_pricing. Chi phí = đơn giá giờ × 24 × số ngày.
+      </p>
+      {loading && (
+        <p className="mt-3 flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Đang tính báo giá...
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-xs font-medium text-[var(--color-danger)]">
+          {error} Không thể gửi yêu cầu khi chưa có báo giá.
+        </p>
+      )}
+      {!loading && !error && quote && !quote.available && (
+        <p role="alert" className="mt-3 text-xs font-medium text-[var(--color-danger)]">
+          Không có báo giá khả dụng cho cấu hình này. Không thể gửi yêu cầu.
+        </p>
+      )}
+      {!loading && quote?.available && (
+        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+          <div>
+            <dt className="text-[var(--color-text-muted)]">Nhà cung cấp</dt>
+            <dd className="font-medium text-[var(--color-text)]">
+              {quote.provider ?? '—'}
+              {quote.region ? ` · ${quote.region}` : ''}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">SKU</dt>
+            <dd className="font-medium text-[var(--color-text)]">{quote.instance_type ?? '—'}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">CPU / RAM yêu cầu</dt>
+            <dd className="font-medium text-[var(--color-text)]">
+              {quote.cpu} vCPU · {quote.memory_mb} MB
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">Đơn giá</dt>
+            <dd className="font-medium text-[var(--color-text)]">
+              {formatUsd(quote.hourly_price)} / giờ · {quote.currency}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">Thời hạn</dt>
+            <dd className="font-medium text-[var(--color-text)]">{quote.ttl_days} ngày</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">Chi phí dự kiến</dt>
+            <dd className="font-semibold text-[var(--color-text)]">{formatUsd(quote.estimated_period_cost)}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">Ngân sách phòng ban</dt>
+            <dd className="font-medium text-[var(--color-text)]">
+              {quote.budget_configured ? formatUsd(quote.budget_limit) : 'Chưa đặt hạn mức'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--color-text-muted)]">Đã dùng / đơn chờ</dt>
+            <dd className="font-medium text-[var(--color-text)]">
+              {formatUsd(quote.current_spend)} · {formatUsd(quote.pending_commit)}
+            </dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-[var(--color-text-muted)]">Còn lại sau yêu cầu này</dt>
+            <dd className="font-semibold text-[var(--color-text)]">
+              {quote.budget_configured ? formatUsd(quote.remaining_after) : '—'}
+            </dd>
+          </div>
+        </dl>
+      )}
+      {!loading && quote?.available && !quote.within_budget && (
+        <p role="alert" className="mt-3 text-xs font-semibold text-[var(--color-danger)]">
+          Không thể gửi yêu cầu vì chi phí dự kiến vượt ngân sách phòng ban. Vượt{' '}
+          {formatUsd(quote.over_amount)}. Ngân sách còn lại trước yêu cầu này:{' '}
+          {formatUsd((quote.budget_limit ?? 0) - quote.current_spend - quote.pending_commit)}.
+        </p>
+      )}
+    </div>
   );
 }

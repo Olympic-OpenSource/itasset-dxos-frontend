@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { AlertCircle, Clock, KeyRound, Laptop, RefreshCw, Search, Server } from 'lucide-react';
+import { AlertCircle, Clock, KeyRound, Laptop, Loader2, RefreshCw, Search, Server } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { fetchMyAssets } from '../../api/selfService';
-import type { ApiError, AssetItem } from '../../api/types';
+import { createResourceRequest, fetchMyAssets, fetchSandboxQuote } from '../../api/selfService';
+import type { ApiError, AssetItem, SandboxQuote } from '../../api/types';
+import { presentTtl, readSandboxShape } from './ttl';
 
 function formatSpecs(specs: AssetItem['specs']): string {
   if (!specs) {
@@ -99,6 +100,7 @@ export function MyAssets() {
   const [error, setError] = useState<ApiError | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'sandbox' | 'saas'>('ALL');
+  const [renewAsset, setRenewAsset] = useState<AssetItem | null>(null);
 
   const loadAssets = useCallback(async () => {
     setIsLoading(true);
@@ -318,10 +320,11 @@ export function MyAssets() {
                           {formatDate(asset.created_at)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[var(--color-text-secondary)]">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-                            {formatDate(expiresAt)}
-                          </span>
+                          <TtlCell
+                            expiresAt={typeof expiresAt === 'string' ? expiresAt : undefined}
+                            canRenew={Boolean(readSandboxShape(asset.specs))}
+                            onRenew={() => setRenewAsset(asset)}
+                          />
                         </td>
                         <td className="sticky right-0 z-10 whitespace-nowrap border-l border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-[var(--color-surface-muted)]">
                           <span
@@ -339,6 +342,207 @@ export function MyAssets() {
           </div>
         )}
       </div>
+      {renewAsset && (
+        <RenewDialog
+          asset={renewAsset}
+          onClose={() => setRenewAsset(null)}
+          onCreated={() => {
+            setRenewAsset(null);
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function TtlCell({
+  expiresAt,
+  canRenew,
+  onRenew,
+}: {
+  expiresAt?: string;
+  canRenew: boolean;
+  onRenew: () => void;
+}) {
+  const ttl = presentTtl(expiresAt);
+  const tone =
+    ttl.state === 'EXPIRED'
+      ? 'text-[var(--color-danger)]'
+      : ttl.state === 'EXPIRING'
+        ? 'text-[var(--color-warning)]'
+        : 'text-[var(--color-text-secondary)]';
+  return (
+    <div className="space-y-1">
+      <span className={`inline-flex items-center gap-1 font-medium ${tone}`}>
+        <Clock className="h-3.5 w-3.5" />
+        {ttl.remainingLabel}
+      </span>
+      <p className="text-[11px] text-[var(--color-text-muted)]">{ttl.expiresLabel}</p>
+      {ttl.badge && ttl.badge !== ttl.remainingLabel && (
+        <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>
+          {ttl.badge}
+        </span>
+      )}
+      {canRenew && (
+        <button
+          type="button"
+          onClick={onRenew}
+          className="block text-[11px] font-semibold text-[var(--color-primary)] hover:underline"
+        >
+          Xin gia hạn
+        </button>
+      )}
+    </div>
+  );
+}
+
+function RenewDialog({
+  asset,
+  onClose,
+  onCreated,
+}: {
+  asset: AssetItem;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const shape = readSandboxShape(asset.specs);
+  const [ttlDays, setTtlDays] = useState('7');
+  const [reason, setReason] = useState('Xin gia hạn sandbox đang sử dụng');
+  const [quote, setQuote] = useState<SandboxQuote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const cpu = shape?.cpu;
+  const memoryMb = shape?.memory_mb;
+
+  useEffect(() => {
+    if (cpu == null || memoryMb == null) return;
+    const parsed = Number(ttlDays);
+    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 14) {
+      setQuote(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void fetchSandboxQuote({ cpu, memory_mb: memoryMb, ttl_days: parsed })
+        .then((next) => {
+          if (!cancelled) {
+            setQuote(next);
+            setQuoteError(null);
+          }
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            setQuote(null);
+            setQuoteError((err as ApiError)?.message ?? 'Không tải được báo giá.');
+          }
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [cpu, memoryMb, ttlDays]);
+
+  const submit = async () => {
+    if (!shape || !quote?.available || !quote.within_budget) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await createResourceRequest({
+        asset_type: 'sandbox',
+        asset_name: asset.name,
+        spec: shape,
+        ttl_days: Number(ttlDays),
+        reason: reason.trim(),
+        renewal: true,
+        source_asset_id: asset.id,
+      });
+      onCreated();
+    } catch (err: unknown) {
+      setError((err as ApiError)?.message ?? 'Không tạo được yêu cầu gia hạn.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Xin gia hạn tài sản"
+        className="w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-lg"
+      >
+        <h3 className="text-base font-semibold text-[var(--color-text)]">Xin gia hạn</h3>
+        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+          Tạo yêu cầu mới, giữ cấu hình hiện tại. Hạn dùng chỉ đổi sau khi được duyệt.
+        </p>
+        <dl className="mt-3 space-y-1 text-xs text-[var(--color-text)]">
+          <div className="flex justify-between gap-3">
+            <dt className="text-[var(--color-text-muted)]">Tài sản</dt>
+            <dd className="font-medium">{asset.name}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-[var(--color-text-muted)]">Cấu hình</dt>
+            <dd>
+              {shape ? `${shape.cpu} vCPU · ${shape.memory_mb} MB` : 'Không có cấu hình'}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-[var(--color-text-muted)]">Chi phí dự kiến</dt>
+            <dd>{quote?.available ? `${quote.estimated_period_cost} ${quote.currency}` : 'Đang tính...'}</dd>
+          </div>
+        </dl>
+        <label className="mt-3 block text-xs font-medium text-[var(--color-text)]" htmlFor="renew-ttl">
+          Thời hạn gia hạn (ngày)
+        </label>
+        <input
+          id="renew-ttl"
+          type="number"
+          min="1"
+          max="14"
+          value={ttlDays}
+          onChange={(e) => setTtlDays(e.target.value)}
+          className="mt-1 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+        />
+        <label className="mt-3 block text-xs font-medium text-[var(--color-text)]" htmlFor="renew-reason">
+          Lý do
+        </label>
+        <textarea
+          id="renew-reason"
+          rows={2}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="mt-1 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+        />
+        {quoteError && <p className="mt-2 text-xs text-[var(--color-danger)]">{quoteError}</p>}
+        {quote?.available && !quote.within_budget && (
+          <p className="mt-2 text-xs font-medium text-[var(--color-danger)]">
+            Chi phí gia hạn vượt ngân sách phòng ban.
+          </p>
+        )}
+        {error && <p className="mt-2 text-xs text-[var(--color-danger)]">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs"
+          >
+            Đóng
+          </button>
+          <button
+            type="button"
+            disabled={submitting || !quote?.available || !quote.within_budget || reason.trim().length < 5}
+            onClick={() => void submit()}
+            className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+          >
+            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Tạo yêu cầu gia hạn
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
