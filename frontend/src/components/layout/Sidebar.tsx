@@ -7,7 +7,6 @@ import {
   ClipboardCheck,
   Laptop,
   LayoutDashboard,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -50,9 +49,11 @@ export function Sidebar({
       {/* Brand header */}
       <div className="flex h-16 items-center justify-between border-b border-[var(--color-border)] px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary)] text-white">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="ITAsset DX-OS Logo"
+            className="h-9 w-9 shrink-0 rounded-lg object-contain"
+          />
           {!collapsed && (
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-[var(--color-text)]">

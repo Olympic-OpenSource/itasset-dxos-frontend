@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Lock, LogIn, ShieldCheck } from 'lucide-react';
+import { Lock, LogIn } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
 import { envConfig } from '../../config/env';
 
@@ -10,9 +10,11 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[var(--color-bg)] px-4 py-12">
       <div className="w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[var(--color-primary)] text-white">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="ITAsset DX-OS Logo"
+            className="h-11 w-11 shrink-0 rounded-lg object-contain"
+          />
           <div>
             <h1 className="text-lg font-bold text-[var(--color-text)]">
               IT Asset &amp; FinOps DX-OS
