@@ -272,3 +272,9 @@ export interface ChatbotAskResponse {
   sources: string[];
   redactions_applied: number;
 }
+
+export interface MetabaseEmbedResponse {
+  embed_url: string;
+  expires_at: string;
+  dashboard_id: number;
+}

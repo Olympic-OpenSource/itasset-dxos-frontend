@@ -10,6 +10,7 @@ vi.mock('../../../api/analytics', () => ({
   fetchAnalyticsAssets: vi.fn(),
   fetchAnalyticsUsers: vi.fn(),
   fetchAnalyticsFinOpsRecommendations: vi.fn(),
+  fetchMetabaseEmbedUrl: vi.fn(),
 }));
 
 describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
@@ -280,5 +281,28 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     expect(screen.getAllByText('500,000.00 VND').length).toBeGreaterThan(0);
     expect(screen.getByText(/Đang hiển thị 8 \/ 9 tài sản bất thường/i)).toBeInTheDocument();
     expect(screen.getByText(/\$10\.00 USD \(1 đã thu hồi\)/i)).toBeInTheDocument();
+  });
+
+  it('loads signed Metabase embed URL dynamically from backend when env URL is empty', async () => {
+    vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
+      online: true,
+      total_savings_usd: 0,
+      items: [],
+    });
+    vi.mocked(analyticsApi.fetchMetabaseEmbedUrl).mockResolvedValueOnce({
+      embed_url: 'http://localhost:3002/embed/dashboard/backend-signed-jwt#bordered=true&titled=true',
+      expires_at: '2026-12-06T12:00:00+00:00',
+      dashboard_id: 1,
+    });
+
+    render(<AnalyticsPage />);
+
+    const iframe = await screen.findByTitle('ITAsset & FinOps — Cost Analytics');
+    expect(iframe).toHaveAttribute(
+      'src',
+      'http://localhost:3002/embed/dashboard/backend-signed-jwt#bordered=true&titled=true',
+    );
   });
 });

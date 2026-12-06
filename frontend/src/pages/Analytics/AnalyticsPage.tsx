@@ -16,6 +16,7 @@ import {
   fetchAnalyticsAssets,
   fetchAnalyticsFinOpsRecommendations,
   fetchAnalyticsUsers,
+  fetchMetabaseEmbedUrl,
 } from '../../api/analytics';
 import type {
   AnalyticsAssetItem,
@@ -34,19 +35,23 @@ export function AnalyticsPage() {
   const [kpiLoading, setKpiLoading] = useState(true);
   const [kpiError, setKpiError] = useState<ApiError | null>(null);
   const [partialNotice, setPartialNotice] = useState<string | null>(null);
+  const [backendEmbedUrl, setBackendEmbedUrl] = useState<string>('');
 
-  const safeMetabaseEmbedUrl = sanitizeHttpUrl(envConfig.metabaseDashboardUrl);
+  const configuredEmbedUrl = sanitizeHttpUrl(envConfig.metabaseDashboardUrl);
+  const safeMetabaseEmbedUrl = configuredEmbedUrl || sanitizeHttpUrl(backendEmbedUrl);
   const safeMetabaseOpenUrl = safeMetabaseEmbedUrl || sanitizeHttpUrl(envConfig.metabaseBaseUrl);
 
-  const [iframeLoading, setIframeLoading] = useState(Boolean(safeMetabaseEmbedUrl));
+  const [iframeLoading, setIframeLoading] = useState(Boolean(configuredEmbedUrl));
   const [iframeError, setIframeError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   const fetchDashboardData = useCallback(async () => {
-    const [assetsRes, usersRes, finopsRes] = await Promise.allSettled([
+    const shouldFetchEmbed = !sanitizeHttpUrl(envConfig.metabaseDashboardUrl);
+    const [assetsRes, usersRes, finopsRes, embedRes] = await Promise.allSettled([
       fetchAnalyticsAssets(),
       fetchAnalyticsUsers(),
       fetchAnalyticsFinOpsRecommendations(),
+      shouldFetchEmbed ? fetchMetabaseEmbedUrl() : Promise.resolve(null),
     ]);
 
     if (assetsRes.status === 'rejected') {
@@ -70,12 +75,15 @@ export function AnalyticsPage() {
     if (finopsRes.status === 'rejected') {
       warnings.push('Chưa lấy được trạng thái khuyến nghị tiết kiệm (/finops/recommendations).');
     }
+    const resolvedEmbedUrl =
+      embedRes.status === 'fulfilled' && embedRes.value?.embed_url ? embedRes.value.embed_url : '';
 
     return {
       ok: true as const,
       assets: assetsRes.value,
       users: loadedUsers,
       finops: loadedFinops,
+      embedUrl: resolvedEmbedUrl,
       notice: warnings.length > 0 ? warnings.join(' ') : null,
     };
   }, []);
@@ -91,6 +99,11 @@ export function AnalyticsPage() {
         setAssets(result.assets);
         setUsers(result.users);
         setFinops(result.finops);
+        setBackendEmbedUrl(result.embedUrl);
+        if (sanitizeHttpUrl(result.embedUrl)) {
+          setIframeError(false);
+          setIframeLoading(true);
+        }
         setPartialNotice(result.notice);
       }
       setKpiLoading(false);
@@ -117,6 +130,11 @@ export function AnalyticsPage() {
       setAssets(result.assets);
       setUsers(result.users);
       setFinops(result.finops);
+      setBackendEmbedUrl(result.embedUrl);
+      if (sanitizeHttpUrl(result.embedUrl)) {
+        setIframeError(false);
+        setIframeLoading(true);
+      }
       setPartialNotice(result.notice);
     }
     setKpiLoading(false);
@@ -126,6 +144,17 @@ export function AnalyticsPage() {
     setIframeError(false);
     setIframeLoading(true);
     setReloadKey((k) => k + 1);
+    if (!configuredEmbedUrl) {
+      void fetchMetabaseEmbedUrl()
+        .then((res) => {
+          if (res?.embed_url) {
+            setBackendEmbedUrl(res.embed_url);
+          }
+        })
+        .catch(() => {
+          setIframeLoading(false);
+        });
+    }
   };
 
   const summary = useMemo(
@@ -455,9 +484,10 @@ export function AnalyticsPage() {
                 Chưa bật nhúng iframe Metabase (Chế độ an toàn)
               </p>
               <p className="mt-1.5 text-xs leading-relaxed">
-                Backend hiện chưa cung cấp endpoint ký JWT Signed Embedding cho Metabase. Để bảo đảm
-                an toàn dữ liệu, giao diện không bật Public Dashboard trái phép và không lưu khóa bí
-                mật ký token trên trình duyệt.
+                Dịch vụ Metabase (<code className="font-mono">:3002</code>) hiện chưa chạy hoặc Backend
+                chưa bật cấu hình ký JWT (<code className="font-mono">/api/v1/analytics/metabase/embed</code>).
+                Để bảo đảm an toàn dữ liệu, giao diện không bật Public Dashboard trái phép và không lưu
+                khóa bí mật ký token trên trình duyệt.
               </p>
               <ul className="mt-3 list-disc space-y-1 pl-5 text-xs">
                 <li>
