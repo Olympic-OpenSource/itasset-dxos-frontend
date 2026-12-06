@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Bot,
+  Download,
   CheckCircle2,
   Filter,
   Loader2,
@@ -35,6 +36,7 @@ import {
   type RecommendationCategoryKey,
 } from './finopsHelpers';
 import { RecommendationDetailPanel } from './RecommendationDetailPanel';
+import { buildRecommendationsCsv, downloadTextFile, finopsExportFilename } from './recommendationsCsv';
 
 type PluginConnectionState = 'LOADING' | 'ONLINE' | 'OFFLINE' | 'ERROR';
 type StatusFilter = 'ALL' | 'OPEN' | 'EXECUTED';
@@ -303,6 +305,17 @@ export function FinOpsDashboard({
                 {scanning ? 'Đang quét AI...' : 'Quét ngay (Scan Now)'}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const openItems = filteredItems.filter((item) => item.status.toUpperCase() === 'OPEN');
+                downloadTextFile(finopsExportFilename(), buildRecommendationsCsv(openItems));
+              }}
+              className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Xuất CSV
+            </button>
             <button
               type="button"
               onClick={() => void pollStatus()}

@@ -52,6 +52,11 @@ export interface AssetItem {
   purchased_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  ttl?: {
+    expires_at?: string | null;
+    remaining_seconds?: number | null;
+    state?: 'NONE' | 'ACTIVE' | 'EXPIRING' | 'EXPIRED';
+  } | null;
 }
 
 export interface FinOpsRecommendationItem {
@@ -101,6 +106,48 @@ export interface CreateResourceRequestPayload {
   };
   ttl_days: number;
   reason: string;
+  renewal?: boolean;
+  source_asset_id?: string;
+}
+
+export interface SandboxQuote {
+  available: boolean;
+  within_budget: boolean;
+  budget_configured: boolean;
+  cpu: number;
+  memory_mb: number;
+  ttl_days: number;
+  currency: string | null;
+  provider: string | null;
+  region: string | null;
+  instance_type: string | null;
+  vcpu: number | null;
+  priced_memory_gb: number | null;
+  hourly_price: number | null;
+  catalog_monthly_price: number | null;
+  estimated_period_cost: number | null;
+  estimated_monthly_cost: number | null;
+  budget_limit: number | null;
+  current_spend: number;
+  pending_commit: number;
+  remaining_after: number | null;
+  over_amount: number | null;
+  price_unit: string;
+  reason: string | null;
+}
+
+export interface DashboardMetric {
+  authorized: boolean;
+  count?: number | null;
+  amount?: number | null;
+  currency?: string | null;
+}
+
+export interface DashboardSummary {
+  my_pending_requests: DashboardMetric;
+  department_pending_requests: DashboardMetric;
+  expiring_assets: DashboardMetric;
+  open_finops_savings: DashboardMetric;
 }
 
 export interface CreateResourceRequestResponse {
