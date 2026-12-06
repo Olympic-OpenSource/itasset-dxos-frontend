@@ -315,6 +315,7 @@ export interface ChatbotAskResponse {
   allowed: boolean;
   intent: string;
   access_decision: ChatbotAccessDecision;
+  model?: string;
   sources: string[];
   redactions_applied: number;
 }

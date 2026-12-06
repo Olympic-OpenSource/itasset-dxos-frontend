@@ -41,12 +41,26 @@ export async function executeFinOpsRecommendation(recId: string): Promise<FinOps
 export async function sendFinOpsChatMessage(
   payload: FinOpsChatRequestPayload,
 ): Promise<FinOpsChatResponse> {
-  const response = await apiClient.post<ChatbotAskResponse>(API_ENDPOINTS.CHATBOT_ASK, {
+  const body: {
+    question: string;
+    history?: FinOpsChatRequestPayload['history'];
+    context?: FinOpsChatRequestPayload['context'];
+  } = {
     question: payload.message.slice(0, 1000),
+  };
+  if (payload.history.length > 0) {
+    body.history = payload.history;
+  }
+  if (payload.context) {
+    body.context = payload.context;
+  }
+  const response = await apiClient.post<ChatbotAskResponse>(API_ENDPOINTS.CHATBOT_ASK, body, {
+    timeout: 45_000,
   });
   const data = response.data;
   return {
     reply: data.answer,
+    model: data.model,
     sources: data.sources,
     tool_calls: data.intent ? [data.intent] : undefined,
     updated_at: new Date().toISOString(),
