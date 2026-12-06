@@ -6,6 +6,7 @@ import type {
   CreateResourceRequestPayload,
   CreateResourceRequestResponse,
   ResourceRequestItem,
+  SandboxQuote,
 } from './types';
 
 function unwrapListResponse<T>(data: T[] | { items?: T[]; data?: T[] }): T[] {
@@ -33,6 +34,15 @@ export async function fetchMyRequests(): Promise<ResourceRequestItem[]> {
     ResourceRequestItem[] | { items?: ResourceRequestItem[]; data?: ResourceRequestItem[] }
   >(API_ENDPOINTS.REQUESTS);
   return unwrapListResponse(response.data);
+}
+
+export async function fetchSandboxQuote(params: {
+  cpu: number;
+  memory_mb: number;
+  ttl_days: number;
+}): Promise<SandboxQuote> {
+  const response = await apiClient.get<SandboxQuote>(API_ENDPOINTS.SANDBOX_QUOTE, { params });
+  return response.data;
 }
 
 export async function createResourceRequest(
