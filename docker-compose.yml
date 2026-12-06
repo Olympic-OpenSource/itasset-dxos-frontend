@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+
+networks:
+  dxos-net:
+    name: dxos-net
+    external: true
+
+services:
+  itasset-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://localhost:8080}
+        VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-itasset-core}
+        VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-frontend-web}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:9080/api/v1}
+        VITE_METABASE_BASE_URL: ${VITE_METABASE_BASE_URL:-http://localhost:3002}
+        VITE_METABASE_DASHBOARD_URL: ${VITE_METABASE_DASHBOARD_URL:-}
+    container_name: itasset-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - dxos-net
