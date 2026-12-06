@@ -556,7 +556,7 @@ export function FinOpsDashboard({
       </section>
 
       {/* 4. Main Split: Recommendations List + Structured Detail Panel */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
         <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs lg:col-span-7">
           <h3 className="border-b border-[var(--color-border)] pb-3 text-sm font-semibold text-[var(--color-text)]">
             Danh sách tài nguyên AI đề xuất tối ưu
@@ -571,7 +571,10 @@ export function FinOpsDashboard({
                   : 'Chưa có dữ liệu đề xuất khi Plugin AI chưa Online.'}
             </div>
           ) : (
-            <ul className="mt-3 divide-y divide-[var(--color-border)]">
+            <ul
+              data-testid="recommendations-scroll-list"
+              className="mt-3 max-h-[520px] divide-y divide-[var(--color-border)] overflow-y-auto pr-1"
+            >
               {filteredItems.map((item) => {
                 const isSelected = item.id === selectedId;
                 const isOpen = item.status.toUpperCase() === 'OPEN';
@@ -611,7 +614,7 @@ export function FinOpsDashboard({
                             {priority.label}
                           </span>
                         </div>
-                        <p className="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
+                        <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-secondary)]">
                           {item.rationale}
                         </p>
                       </div>

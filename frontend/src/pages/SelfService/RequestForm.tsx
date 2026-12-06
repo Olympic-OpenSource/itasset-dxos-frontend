@@ -40,9 +40,10 @@ interface FieldErrors {
 
 interface RequestFormProps {
   onRequestCreated?: (item: ResourceRequestItem) => void;
+  onClose?: () => void;
 }
 
-export function RequestForm({ onRequestCreated }: RequestFormProps) {
+export function RequestForm({ onRequestCreated, onClose }: RequestFormProps) {
   const [assetType, setAssetType] = useState<AssetRequestType>('sandbox');
   const [assetName, setAssetName] = useState<string>('eng-sandbox-01');
   const [sandboxPreset, setSandboxPreset] = useState<string>('micro');
@@ -279,7 +280,7 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
         >
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-            <div>
+            <div className="flex-1">
               <p className="text-sm font-semibold">Đã gửi yêu cầu thành công</p>
               <p className="mt-1 text-xs">
                 Mã đơn: <span className="font-mono font-semibold">{successResponse.id}</span> • Trạng thái:{' '}
@@ -294,6 +295,15 @@ export function RequestForm({ onRequestCreated }: RequestFormProps) {
                 <p className="mt-1 text-xs">
                   Chat / n8n Webhook: <span className="font-semibold">{successResponse.webhook.status}</span>
                 </p>
+              )}
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="mt-3 inline-flex items-center rounded-md border border-emerald-300 bg-white px-3 py-1 text-xs font-medium text-[var(--color-success)] hover:bg-emerald-50"
+                >
+                  Đóng biểu mẫu
+                </button>
               )}
             </div>
           </div>

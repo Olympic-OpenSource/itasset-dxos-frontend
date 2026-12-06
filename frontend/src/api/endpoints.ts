@@ -21,5 +21,6 @@ export const API_ENDPOINTS = {
   FINOPS_EXPORT: '/finops/recommendations/export',
   FINOPS_SCAN: '/finops/scan',
   FINOPS_EXECUTE: (recId: string) => `/finops/execute/${encodeURIComponent(recId)}`,
-  FINOPS_CHAT: '/finops/chat',
+  CHATBOT_CAPABILITIES: '/chatbot/capabilities',
+  CHATBOT_ASK: '/chatbot/ask',
 } as const;
