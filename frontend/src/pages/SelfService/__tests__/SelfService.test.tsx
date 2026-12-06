@@ -11,7 +11,34 @@ vi.mock('../../../api/selfService', () => ({
   fetchMyAssets: vi.fn(),
   fetchMyRequests: vi.fn(),
   createResourceRequest: vi.fn(),
+  fetchSandboxQuote: vi.fn(),
 }));
+
+const withinBudgetQuote = {
+  available: true,
+  within_budget: true,
+  budget_configured: true,
+  cpu: 0.5,
+  memory_mb: 256,
+  ttl_days: 7,
+  currency: 'USD',
+  provider: 'azure',
+  region: 'eastus',
+  instance_type: 'Standard_B1s',
+  vcpu: 1,
+  priced_memory_gb: 1,
+  hourly_price: 0.02,
+  catalog_monthly_price: 14.6,
+  estimated_period_cost: 3.36,
+  estimated_monthly_cost: 3.36,
+  budget_limit: 100,
+  current_spend: 10,
+  pending_commit: 0,
+  remaining_after: 86.64,
+  over_amount: 0,
+  price_unit: 'hour',
+  reason: null,
+};
 
 describe('MyAssets (Self-service [H])', () => {
   beforeEach(() => {
@@ -75,6 +102,54 @@ describe('MyAssets (Self-service [H])', () => {
     expect(await screen.findByText('Azure VM az-vm-001')).toBeInTheDocument();
     expect(screen.getByText('8 vCPU • 112 GB RAM • Standard_D13_v2 • AZURE • eastus')).toBeInTheDocument();
     expect(screen.getByText('Đang sử dụng')).toBeInTheDocument();
+    expect(screen.getByText('Chưa có hạn dùng')).toBeInTheDocument();
+  });
+
+  it('shows expiring and expired TTL labels and creates a renewal request', async () => {
+    const soon = new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString();
+    const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValueOnce([
+      {
+        id: 'ast-soon',
+        name: 'sandbox-soon',
+        asset_type: 'sandbox',
+        specs: { cpu: 0.5, memory_mb: 256, expires_at: soon },
+        status: 'PROVISIONED',
+      },
+      {
+        id: 'ast-old',
+        name: 'sandbox-old',
+        asset_type: 'sandbox',
+        specs: { cpu: 1, memory_mb: 512, expires_at: past },
+        status: 'PROVISIONED',
+      },
+    ]);
+    vi.mocked(selfServiceApi.fetchSandboxQuote).mockResolvedValue(withinBudgetQuote);
+    vi.mocked(selfServiceApi.createResourceRequest).mockResolvedValue({
+      id: 'REQ-RENEW',
+      status: 'PENDING',
+      estimated_monthly_cost: 3.36,
+    });
+
+    render(<MyAssets />);
+    expect(await screen.findByText('Sắp hết hạn')).toBeInTheDocument();
+    expect(screen.getByText('Đã hết hạn')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Xin gia hạn' })[0]);
+    expect(await screen.findByRole('dialog', { name: 'Xin gia hạn tài sản' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Tạo yêu cầu gia hạn' })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo yêu cầu gia hạn' }));
+    await waitFor(() => {
+      expect(selfServiceApi.createResourceRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          renewal: true,
+          source_asset_id: 'ast-soon',
+          spec: { cpu: 0.5, memory_mb: 256 },
+          ttl_days: 7,
+        }),
+      );
+    });
   });
 
   it('renders error state when GET /api/v1/assets fails', async () => {
@@ -96,6 +171,7 @@ describe('MyAssets (Self-service [H])', () => {
 describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(selfServiceApi.fetchSandboxQuote).mockResolvedValue(withinBudgetQuote);
   });
 
   it.each(['0', '-3', '2.5'])('blocks invalid TTL "%s" on client without calling API', async (badTtl) => {
@@ -164,6 +240,9 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
       target: { value: 'Test vượt ngân sách phòng ban' },
     });
 
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i })).toBeEnabled();
+    });
     fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
 
     const alert = await screen.findByRole('alert');
@@ -188,6 +267,9 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
     fireEvent.change(screen.getByLabelText(/Lý do xin cấp/i), {
       target: { value: 'Kiểm thử API Sprint 2' },
     });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i })).toBeEnabled();
+    });
     fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i }));
 
     const statusBanner = await screen.findByRole('status');
@@ -207,6 +289,32 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
       expect(onCreated).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('refreshes the cloud_pricing quote when CPU changes and blocks an over-budget submit', async () => {
+    vi.mocked(selfServiceApi.fetchSandboxQuote).mockImplementation(async (params) => {
+      if (params.cpu >= 2) {
+        return {
+          ...withinBudgetQuote,
+          cpu: params.cpu,
+          ttl_days: params.ttl_days,
+          hourly_price: 0.5,
+          estimated_period_cost: 84,
+          within_budget: false,
+          over_amount: 12,
+          remaining_after: -12,
+          reason: 'budget_exceeded',
+        };
+      }
+      return { ...withinBudgetQuote, cpu: params.cpu, ttl_days: params.ttl_days };
+    });
+
+    render(<RequestForm />);
+    expect(await screen.findByText(/Standard_B1s/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Số vCPU/i), { target: { value: '2' } });
+    expect(await screen.findByText(/vượt ngân sách phòng ban/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Gửi yêu cầu cấp tài nguyên/i })).toBeDisabled();
+    expect(selfServiceApi.createResourceRequest).not.toHaveBeenCalled();
+  });
 });
 
 describe('SelfServicePage modal workflow', () => {
@@ -214,6 +322,7 @@ describe('SelfServicePage modal workflow', () => {
     vi.clearAllMocks();
     vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValue([]);
     vi.mocked(selfServiceApi.fetchMyRequests).mockResolvedValue([]);
+    vi.mocked(selfServiceApi.fetchSandboxQuote).mockResolvedValue(withinBudgetQuote);
   });
 
   it('opens and closes RequestForm modal from header button', async () => {

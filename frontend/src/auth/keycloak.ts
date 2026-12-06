@@ -2,24 +2,39 @@
 import Keycloak from 'keycloak-js';
 import { envConfig, getMissingEnvKeys } from '../config/env';
 
+const KEYCLOAK_INIT_OPTIONS = {
+  pkceMethod: 'S256' as const,
+  checkLoginIframe: false,
+};
+
 let keycloakInstance: Keycloak | null = null;
 let initPromise: Promise<boolean> | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
-export function getKeycloakInstance(): Keycloak {
-  if (!keycloakInstance) {
-    const missingKeys = getMissingEnvKeys();
-    if (missingKeys.length > 0) {
-      throw new Error(`Thiếu biến môi trường cấu hình: ${missingKeys.join(', ')}`);
-    }
-
-    keycloakInstance = new Keycloak({
-      url: envConfig.keycloakUrl,
-      realm: envConfig.keycloakRealm,
-      clientId: envConfig.keycloakClientId,
-    });
+function createKeycloakInstance(): Keycloak {
+  const missingKeys = getMissingEnvKeys();
+  if (missingKeys.length > 0) {
+    throw new Error(`Thiếu biến môi trường cấu hình: ${missingKeys.join(', ')}`);
   }
 
+  return new Keycloak({
+    url: envConfig.keycloakUrl,
+    realm: envConfig.keycloakRealm,
+    clientId: envConfig.keycloakClientId,
+  });
+}
+
+export function getKeycloakInstance(): Keycloak {
+  if (!keycloakInstance) {
+    keycloakInstance = createKeycloakInstance();
+  }
+
+  return keycloakInstance;
+}
+
+function replaceKeycloakInstance(): Keycloak {
+  refreshPromise = null;
+  keycloakInstance = createKeycloakInstance();
   return keycloakInstance;
 }
 
@@ -34,16 +49,19 @@ export function initKeycloakOnce(): Promise<boolean> {
   }
 
   initPromise = (async () => {
-    const kc = getKeycloakInstance();
-    const authenticated = await kc.init({
-      pkceMethod: 'S256',
-      checkLoginIframe: false,
-    });
-    return authenticated;
-  })().catch((error: unknown) => {
-    initPromise = null;
-    throw error;
-  });
+    try {
+      return await getKeycloakInstance().init(KEYCLOAK_INIT_OPTIONS);
+    } catch (error: unknown) {
+      const alreadyInitialized =
+        error instanceof Error && error.message.includes('can only be initialized once');
+      if (!alreadyInitialized) {
+        initPromise = null;
+        throw error;
+      }
+      // keycloak-js forbids a second init() on the same object. Replace it and continue.
+      return await replaceKeycloakInstance().init(KEYCLOAK_INIT_OPTIONS);
+    }
+  })();
 
   return initPromise;
 }
@@ -67,6 +85,8 @@ export async function assertKeycloakReachable(): Promise<void> {
 
 export function resetKeycloakInit(): void {
   initPromise = null;
+  keycloakInstance = null;
+  refreshPromise = null;
 }
 
 /**
