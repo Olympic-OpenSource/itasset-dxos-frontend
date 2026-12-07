@@ -14,6 +14,8 @@ export interface ApiError {
   status: number | null;
   message: string;
   details?: string[];
+  /** Raw JSON body of a 422 response (e.g. Poka-yoke violations). */
+  payload?: unknown;
 }
 
 export interface HealthResponse {
@@ -300,6 +302,8 @@ export interface FinOpsChatResponse {
   updated_at?: string;
   tool_calls?: string[];
   request_id?: string;
+  /** false when the assistant refused (out of scope, RBAC, privacy guardrail). */
+  allowed?: boolean;
 }
 
 export interface ChatbotAccessDecision {
