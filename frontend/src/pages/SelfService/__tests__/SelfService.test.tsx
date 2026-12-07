@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as selfServiceApi from '../../../api/selfService';
 import type { ApiError } from '../../../api/types';
+import { useAuth } from '../../../auth/useAuth';
+import type { AppRole, AuthContextValue } from '../../../types/auth';
 import { MyAssets } from '../MyAssets';
 import { RequestForm } from '../RequestForm';
 import { SelfServicePage } from '../SelfServicePage';
@@ -13,6 +15,24 @@ vi.mock('../../../api/selfService', () => ({
   createResourceRequest: vi.fn(),
   fetchSandboxQuote: vi.fn(),
 }));
+
+vi.mock('../../../auth/useAuth', () => ({
+  useAuth: vi.fn(),
+}));
+
+function mockAuthRoles(roles: AppRole[]): void {
+  vi.mocked(useAuth).mockReturnValue({
+    isLoading: false,
+    isAuthenticated: true,
+    user: { id: 'user-1', username: 'tester', fullName: 'Tester', email: 'tester@example.com' },
+    roles,
+    authError: null,
+    login: vi.fn(),
+    logout: vi.fn(),
+    retryInit: vi.fn(),
+    getAccessToken: vi.fn(),
+  } satisfies AuthContextValue);
+}
 
 const withinBudgetQuote = {
   available: true,
@@ -43,6 +63,7 @@ const withinBudgetQuote = {
 describe('MyAssets (Self-service [H])', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthRoles(['Staff']);
   });
 
   it('renders assets returned from GET /api/v1/assets', async () => {
@@ -52,7 +73,11 @@ describe('MyAssets (Self-service [H])', () => {
         asset_tag: 'ENG-VM-01',
         name: 'sandbox-dev-01',
         asset_type: 'vm',
-        specs: { cpu: 0.5, memory_mb: 256, expires_at: '2026-12-08T10:00:00Z' },
+        specs: {
+          cpu: 0.5,
+          memory_mb: 256,
+          expires_at: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+        },
         status: 'PROVISIONED',
         created_at: '2026-12-01T10:00:00Z',
       },
@@ -165,6 +190,103 @@ describe('MyAssets (Self-service [H])', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Không thể kết nối tới API Gateway (APISIX).',
     );
+  });
+
+  it('hides scope toggle for Staff role and calls fetchMyAssets with default args', async () => {
+    mockAuthRoles(['Staff']);
+    vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValueOnce([
+      {
+        id: 'ast-staff-1',
+        name: 'staff-sandbox-01',
+        asset_type: 'sandbox',
+        status: 'PROVISIONED',
+      },
+    ]);
+
+    render(<MyAssets />);
+
+    expect(await screen.findByText('staff-sandbox-01')).toBeInTheDocument();
+    expect(screen.queryByTestId('mine-scope-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tài sản của tôi' })).not.toBeInTheDocument();
+    expect(selfServiceApi.fetchMyAssets).toHaveBeenCalledWith();
+  });
+
+  it.each<AppRole>(['Lead', 'IT_Admin', 'FinOps'])(
+    'shows [Tất cả | Tài sản của tôi] toggle for %s and switches ?mine=true/false',
+    async (role) => {
+      mockAuthRoles([role]);
+      vi.mocked(selfServiceApi.fetchMyAssets)
+        .mockResolvedValueOnce([
+          { id: 'ast-1', name: 'dept-vm-01', asset_type: 'vm', status: 'ACTIVE' },
+          { id: 'ast-2', name: 'dept-vm-02', asset_type: 'vm', status: 'ACTIVE' },
+          { id: 'ast-3', name: 'my-laptop-01', asset_type: 'sandbox', status: 'PROVISIONED' },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'ast-3', name: 'my-laptop-01', asset_type: 'sandbox', status: 'PROVISIONED' },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'ast-1', name: 'dept-vm-01', asset_type: 'vm', status: 'ACTIVE' },
+          { id: 'ast-2', name: 'dept-vm-02', asset_type: 'vm', status: 'ACTIVE' },
+          { id: 'ast-3', name: 'my-laptop-01', asset_type: 'sandbox', status: 'PROVISIONED' },
+        ]);
+
+      render(<MyAssets />);
+
+      expect(await screen.findByText('dept-vm-01')).toBeInTheDocument();
+      const toggleGroup = screen.getByTestId('mine-scope-toggle');
+      expect(screen.getByTestId('mine-scope-badge')).toHaveTextContent(
+        'Đang xem: 3 tài sản trong phạm vi quản lý',
+      );
+      expect(selfServiceApi.fetchMyAssets).toHaveBeenCalledWith({ mine: false });
+
+      fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Tài sản của tôi' }));
+
+      await waitFor(() => {
+        expect(selfServiceApi.fetchMyAssets).toHaveBeenCalledWith({ mine: true });
+      });
+      expect(await screen.findByTestId('mine-scope-badge')).toHaveTextContent(
+        'Đang xem: 1 tài sản cá nhân',
+      );
+      expect(screen.getByText('my-laptop-01')).toBeInTheDocument();
+      expect(screen.queryByText('dept-vm-01')).not.toBeInTheDocument();
+
+      fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Tất cả' }));
+
+      await waitFor(() => {
+        expect(selfServiceApi.fetchMyAssets).toHaveBeenLastCalledWith({ mine: false });
+      });
+      expect(await screen.findByTestId('mine-scope-badge')).toHaveTextContent(
+        'Đang xem: 3 tài sản trong phạm vi quản lý',
+      );
+    },
+  );
+
+  it('shows friendly empty state when mine=true has no personal assets and allows switching back', async () => {
+    mockAuthRoles(['IT_Admin']);
+    vi.mocked(selfServiceApi.fetchMyAssets)
+      .mockResolvedValueOnce([{ id: 'ast-1', name: 'dept-vm-01', asset_type: 'vm', status: 'ACTIVE' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'ast-1', name: 'dept-vm-01', asset_type: 'vm', status: 'ACTIVE' }]);
+
+    render(<MyAssets />);
+    expect(await screen.findByText('dept-vm-01')).toBeInTheDocument();
+
+    const toggleGroup = screen.getByTestId('mine-scope-toggle');
+    fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Tài sản của tôi' }));
+
+    expect(
+      await screen.findByText('Bạn hiện chưa được gán trực tiếp tài sản cá nhân nào.'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('mine-scope-badge')).toHaveTextContent(
+      'Đang xem: 0 tài sản cá nhân',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem tất cả tài sản' }));
+
+    await waitFor(() => {
+      expect(selfServiceApi.fetchMyAssets).toHaveBeenLastCalledWith({ mine: false });
+    });
+    expect(await screen.findByText('dept-vm-01')).toBeInTheDocument();
   });
 });
 
@@ -320,6 +442,7 @@ describe('RequestForm (TTL Validation, Poka-yoke 422 & Valid Request)', () => {
 describe('SelfServicePage modal workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthRoles(['Staff']);
     vi.mocked(selfServiceApi.fetchMyAssets).mockResolvedValue([]);
     vi.mocked(selfServiceApi.fetchMyRequests).mockResolvedValue([]);
     vi.mocked(selfServiceApi.fetchSandboxQuote).mockResolvedValue(withinBudgetQuote);

@@ -11,6 +11,10 @@ dist/
 .vite/
 *.log
 
+# Python artifacts
+__pycache__/
+*.py[cod]
+
 # IDE files
 .vscode/
 .idea/

@@ -184,6 +184,37 @@ class MetabaseClient:
             detail = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Metabase API {method} {path} failed ({exc.code}): {detail}") from exc
 
+    def ensure_initial_setup_and_login(self, site_name: str = DASHBOARD_NAME) -> None:
+        """Complete first-time Metabase setup if needed, then log in."""
+        props = self._request("GET", "/api/session/properties") or {}
+        if not props.get("has-user-setup"):
+            setup_token = props.get("setup-token")
+            if not setup_token:
+                raise RuntimeError("Metabase is uninitialized and setup-token was not returned.")
+            setup_res = self._request(
+                "POST",
+                "/api/setup",
+                {
+                    "token": setup_token,
+                    "user": {
+                        "first_name": "ITAsset",
+                        "last_name": "Admin",
+                        "email": self.email,
+                        "password": self.password,
+                        "site_name": site_name,
+                    },
+                    "prefs": {
+                        "site_name": site_name,
+                        "allow_tracking": False,
+                    },
+                },
+            )
+            token = (setup_res or {}).get("id")
+            if token:
+                self.session_token = str(token)
+                return
+        self.login()
+
     def login(self) -> None:
         res = self._request("POST", "/api/session", {"username": self.email, "password": self.password})
         token = (res or {}).get("id")
@@ -352,6 +383,24 @@ class MetabaseClient:
         self._request("PUT", f"/api/dashboard/{dash_id}/cards", {"cards": dashcards})
         return dash_id
 
+    def enable_signed_embedding(self, dash_id: int, secret_key: str) -> None:
+        """Enable Metabase signed embedding and allow embedding for the provisioned dashboard."""
+        if not secret_key:
+            return
+        self._request("PUT", "/api/setting/enable-embedding", {"value": True})
+        self._request("PUT", "/api/setting/embedding-secret-key", {"value": secret_key})
+        self._request(
+            "PUT",
+            f"/api/dashboard/{dash_id}",
+            {
+                "enable_embedding": True,
+                "embedding_params": {
+                    "start_date": "enabled",
+                    "end_date": "enabled",
+                },
+            },
+        )
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Provision Metabase Cost Analytics Dashboard")
@@ -407,7 +456,7 @@ def main() -> int:
         )
 
     client = MetabaseClient(mb_url, mb_email, mb_password)
-    client.login()
+    client.ensure_initial_setup_and_login()
     db_id = client.ensure_readonly_database(
         pg_host=os.getenv("POSTGRES_HOST", "postgres"),
         pg_port=int(os.getenv("POSTGRES_PORT", "5432")),
@@ -423,6 +472,13 @@ def main() -> int:
         card_ids[q["key"]] = (cid, q["template_tags"])
 
     dash_id = client.upsert_dashboard(col_id, card_ids)
+    embed_secret = (
+        os.getenv("METABASE_EMBEDDING_SECRET_KEY", "").strip()
+        or os.getenv("METABASE_EMBEDDING_SECRET", "").strip()
+    )
+    if embed_secret:
+        client.enable_signed_embedding(dash_id, embed_secret)
+        print(f"[OK] Enabled Metabase signed embedding on dashboard id={dash_id}.")
     print(f"[OK] Provisioned Metabase dashboard '{DASHBOARD_NAME}' (id={dash_id}) with {len(card_ids)} cards.")
     return 0
 

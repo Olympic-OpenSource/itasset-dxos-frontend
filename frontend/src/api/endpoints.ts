@@ -21,6 +21,11 @@ export const API_ENDPOINTS = {
   FINOPS_EXPORT: '/finops/recommendations/export',
   FINOPS_SCAN: '/finops/scan',
   FINOPS_EXECUTE: (recId: string) => `/finops/execute/${encodeURIComponent(recId)}`,
+  ANALYTICS_METABASE_EMBED: '/analytics/metabase/embed',
+  ANALYTICS_EMBEDDED_URL: '/analytics/embedded-url',
   CHATBOT_CAPABILITIES: '/chatbot/capabilities',
   CHATBOT_ASK: '/chatbot/ask',
+  INVOICES_VALIDATE: '/invoices/validate',
+  INVOICES_EXPORT_XML: '/invoices/export-xml',
+  INVOICES_GENERATE_PDF: '/invoices/generate-pdf',
 } as const;

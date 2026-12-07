@@ -44,7 +44,7 @@ describe('finops API chatbot adapter', () => {
       {
         question: 'Tóm tắt chi phí IT tháng này.',
       },
-      { timeout: 45_000 },
+      { timeout: 60_000 },
     );
     expect(result.reply).toBe('Tổng chi phí hiện tại là $245.50 USD.');
     expect(result.sources).toEqual(['postgresql:finops_recommendations']);
@@ -83,7 +83,7 @@ describe('finops API chatbot adapter', () => {
         history: [{ role: 'user', content: 'Tóm tắt chi phí IT tháng này.' }],
         context: { dashboard_view: 'finops-ai', recommendation_label: 'az-vm-001' },
       },
-      { timeout: 45_000 },
+      { timeout: 60_000 },
     );
     expect(result.model).toBe('llama-3.3-70b-versatile');
   });

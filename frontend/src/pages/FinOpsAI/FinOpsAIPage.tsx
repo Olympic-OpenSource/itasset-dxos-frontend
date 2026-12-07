@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MessageSquare, X } from 'lucide-react';
+import { FileSpreadsheet, MessageSquare, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FinOpsRecommendationItem } from '../../api/types';
 import { PageHeader } from '../../components/common/PageHeader';
+import { InvoiceBillingTab } from '../../components/finops/InvoiceBillingTab';
 import { FinOpsChatbot } from './FinOpsChatbot';
 import { FinOpsDashboard } from './FinOpsDashboard';
 
+type FinOpsTab = 'ai' | 'invoice';
+
 export function FinOpsAIPage() {
+  const [activeTab, setActiveTab] = useState<FinOpsTab>('ai');
   const [selectedRec, setSelectedRec] = useState<FinOpsRecommendationItem | null>(null);
   const [contextDismissedId, setContextDismissedId] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -40,18 +44,59 @@ export function FinOpsAIPage() {
       <PageHeader
         spaceTag="[I] FINOPS INTELLIGENCE"
         title="FinOps AI Center"
-        description="Trung tâm quản lý FinOps AI: giám sát trạng thái plugin, phân tích lãng phí, thu hồi có kiểm soát và hỏi đáp với FinOps Assistant."
+        description="Trung tâm quản lý FinOps AI: giám sát trạng thái plugin, phân tích lãng phí, thu hồi có kiểm soát, đối soát hóa đơn QĐ 1450 và hỏi đáp với FinOps Assistant."
       />
 
-      <FinOpsDashboard
-        onSelectRecommendation={(item) => {
-          setSelectedRec(item);
-          if (item && item.id !== contextDismissedId) {
-            setContextDismissedId(null);
-          }
-        }}
-        onAskAssistant={handleAskAssistant}
-      />
+      {/* Tab Navigation */}
+      <div
+        role="tablist"
+        aria-label="Chuyển đổi chức năng FinOps"
+        className="flex flex-wrap gap-2 border-b border-[var(--color-border)] pb-3"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'ai'}
+          onClick={() => setActiveTab('ai')}
+          className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+            activeTab === 'ai'
+              ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-white shadow-xs'
+              : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]'
+          }`}
+        >
+          <Sparkles className="h-4 w-4" />
+          Tối ưu &amp; Trợ lý FinOps AI
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'invoice'}
+          onClick={() => setActiveTab('invoice')}
+          className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+            activeTab === 'invoice'
+              ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-white shadow-xs'
+              : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]'
+          }`}
+        >
+          <FileSpreadsheet className="h-4 w-4" />
+          Hóa đơn &amp; Bảng kê FinOps (QĐ 1450)
+        </button>
+      </div>
+
+      {activeTab === 'ai' ? (
+        <FinOpsDashboard
+          onSelectRecommendation={(item) => {
+            setSelectedRec(item);
+            if (item && item.id !== contextDismissedId) {
+              setContextDismissedId(null);
+            }
+          }}
+          onAskAssistant={handleAskAssistant}
+        />
+      ) : (
+        <InvoiceBillingTab />
+      )}
 
       {isChatOpen && (
         <div
