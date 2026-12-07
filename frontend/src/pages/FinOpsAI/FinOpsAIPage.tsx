@@ -94,17 +94,10 @@ export function FinOpsAIPage() {
           id="finops-assistant-section"
           role="dialog"
           aria-label="FinOps Assistant"
-          className="fixed bottom-22 right-6 z-50 max-h-[78vh] w-[min(430px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl"
+          className="fixed bottom-22 right-4 z-50 flex h-[min(640px,calc(100dvh-7.5rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl sm:right-6"
         >
-          <button
-            type="button"
-            onClick={() => setIsChatOpen(false)}
-            aria-label="Đóng cửa sổ FinOps Assistant"
-            className="absolute right-3 top-3 z-10 rounded-lg p-1.5 text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
           <FinOpsChatbot
+            onClose={() => setIsChatOpen(false)}
             dashboardView="finops-ai"
             selectedRecommendationId={activeContextRec?.id ?? null}
             selectedRecommendationLabel={recLabel}
