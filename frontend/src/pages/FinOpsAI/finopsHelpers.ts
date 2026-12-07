@@ -139,3 +139,45 @@ export function computeFinOpsOverview(
     saasCount,
   };
 }
+
+const CHAT_TOPIC_LABELS: Record<string, string> = {
+  FINOPS_ANALYTICS: 'Phân tích chi phí',
+  ASSET_STATUS: 'Tài sản',
+  REQUEST_STATUS: 'Đơn yêu cầu',
+  POLICY_QA: 'Quy chế',
+  AUDIT_LEDGER: 'Sổ cái kiểm toán',
+  USER_OFFBOARDING: 'Offboarding',
+  CONTEXTUAL_QA: 'Hỏi đáp theo ngữ cảnh',
+  GREETING: 'Giới thiệu',
+  OUT_OF_SCOPE: 'Ngoài phạm vi',
+  RBAC_DENY: 'Không đủ quyền',
+  REPO_LINK_REQUEST: 'Bảo mật',
+  PII_REQUEST: 'Bảo mật',
+};
+
+/** Human-friendly label for a chatbot intent/topic code; unknown codes are shown as-is. */
+export function describeChatTopic(code: string): string {
+  return CHAT_TOPIC_LABELS[code] ?? code;
+}
+
+/** Human-friendly label for the engine that produced an answer (hides raw guardrail/model ids). */
+export function describeChatModel(model?: string | null): string | null {
+  if (!model) return null;
+  const m = model.toLowerCase();
+  if (m.endsWith('-guardrail')) return 'Bộ lọc an toàn';
+  if (m === 'local-rag-v1') return 'Dữ liệu hệ thống (ngoại tuyến)';
+  if (m.startsWith('ollama:')) return `AI cục bộ (${model.slice('ollama:'.length)})`;
+  return `AI Groq (${model.replace(/^[^/]+\//, '')})`;
+}
+
+/** Human-friendly label for an answer source; internal fallback markers are dropped. */
+export function describeChatSource(source: string): string | null {
+  if (source.startsWith('groq-fallback:')) return null;
+  if (source.startsWith('postgresql:')) return `CSDL: ${source.slice('postgresql:'.length)}`;
+  return source.replace(/\.md$/i, '');
+}
+
+/** True when the answer came from the offline fallback because the Groq agent was unavailable. */
+export function isGroqFallback(sources?: string[]): boolean {
+  return Boolean(sources?.some((s) => s.startsWith('groq-fallback:')));
+}

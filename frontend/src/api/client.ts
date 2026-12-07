@@ -177,6 +177,7 @@ export function normalizeApiError(error: AxiosError<BackendErrorPayload>): ApiEr
           : 'Yêu cầu vi phạm ràng buộc kiểm tra (HTTP 422).',
       details,
       rawDetail,
+      payload: data,
     };
   }
 
