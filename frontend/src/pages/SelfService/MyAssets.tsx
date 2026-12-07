@@ -3,6 +3,8 @@ import { AlertCircle, Clock, KeyRound, Laptop, Loader2, RefreshCw, Search, Serve
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createResourceRequest, fetchMyAssets, fetchSandboxQuote } from '../../api/selfService';
 import type { ApiError, AssetItem, SandboxQuote } from '../../api/types';
+import { hasAnyRole } from '../../auth/permissions';
+import { useAuth } from '../../auth/useAuth';
 import { presentTtl, readSandboxShape } from './ttl';
 
 function formatSpecs(specs: AssetItem['specs']): string {
@@ -95,34 +97,73 @@ function isSandboxType(assetType: string): boolean {
 }
 
 export function MyAssets() {
+  const { roles } = useAuth();
+  const canToggleMine = hasAnyRole(roles, ['Lead', 'IT_Admin', 'FinOps']);
+
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
+  const [isMine, setIsMine] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'sandbox' | 'saas'>('ALL');
   const [renewAsset, setRenewAsset] = useState<AssetItem | null>(null);
 
-  const loadAssets = useCallback(async () => {
+  const effectiveMine = canToggleMine && isMine;
+
+  const triggerReload = useCallback(() => {
     setIsLoading(true);
     setError(null);
-    try {
-      const data = await fetchMyAssets();
-      setAssets(data);
-    } catch (err: unknown) {
-      const apiErr = err as ApiError;
-      setError({
-        code: apiErr?.code ?? 'UNKNOWN',
-        status: apiErr?.status ?? null,
-        message: apiErr?.message ?? 'Không thể tải danh sách tài sản từ máy chủ.',
-      });
-    } finally {
-      setIsLoading(false);
-    }
+    setReloadTick((prev) => prev + 1);
   }, []);
 
+  const handleToggleMine = useCallback(
+    (nextIsMine: boolean) => {
+      if (nextIsMine === isMine) {
+        return;
+      }
+      setIsLoading(true);
+      setError(null);
+      setIsMine(nextIsMine);
+    },
+    [isMine],
+  );
+
   useEffect(() => {
-    void loadAssets();
-  }, [loadAssets]);
+    let cancelled = false;
+    const mineOption = canToggleMine ? isMine : undefined;
+
+    const run = async () => {
+      try {
+        const data =
+          mineOption === undefined
+            ? await fetchMyAssets()
+            : await fetchMyAssets({ mine: mineOption });
+        if (!cancelled) {
+          setAssets(data);
+          setError(null);
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          const apiErr = err as ApiError;
+          setError({
+            code: apiErr?.code ?? 'UNKNOWN',
+            status: apiErr?.status ?? null,
+            message: apiErr?.message ?? 'Không thể tải danh sách tài sản từ máy chủ.',
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [canToggleMine, isMine, reloadTick]);
 
   const filteredAssets = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -157,7 +198,7 @@ export function MyAssets() {
 
         <button
           type="button"
-          onClick={() => void loadAssets()}
+          onClick={triggerReload}
           disabled={isLoading}
           className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)] disabled:opacity-50"
         >
@@ -165,6 +206,52 @@ export function MyAssets() {
           Tải lại
         </button>
       </div>
+
+      {/* Scope Toggle [Tất cả | Tài sản của tôi] for Lead / IT_Admin / FinOps */}
+      {canToggleMine && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]/60 px-3.5 py-2.5">
+          <div
+            role="group"
+            aria-label="Phạm vi hiển thị tài sản"
+            data-testid="mine-scope-toggle"
+            className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={!isMine}
+              onClick={() => handleToggleMine(false)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                !isMine
+                  ? 'bg-[var(--color-primary)] text-white shadow-xs'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]'
+              }`}
+            >
+              Tất cả
+            </button>
+            <button
+              type="button"
+              aria-pressed={isMine}
+              onClick={() => handleToggleMine(true)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                isMine
+                  ? 'bg-[var(--color-primary)] text-white shadow-xs'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]'
+              }`}
+            >
+              Tài sản của tôi
+            </button>
+          </div>
+
+          <span
+            data-testid="mine-scope-badge"
+            className="inline-flex items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-xs font-medium text-[var(--color-text-secondary)]"
+          >
+            {isMine
+              ? `Đang xem: ${assets.length} tài sản cá nhân`
+              : `Đang xem: ${assets.length} tài sản trong phạm vi quản lý`}
+          </span>
+        </div>
+      )}
 
       {/* Search and Filter Controls */}
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -226,7 +313,7 @@ export function MyAssets() {
                 <p className="mt-1 text-xs leading-relaxed">{error.message}</p>
                 <button
                   type="button"
-                  onClick={() => void loadAssets()}
+                  onClick={triggerReload}
                   className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-[var(--color-danger)] hover:bg-red-50"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -240,14 +327,31 @@ export function MyAssets() {
         {!isLoading && !error && filteredAssets.length === 0 && (
           <div className="rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-surface-muted)]/50 px-6 py-10 text-center">
             <Laptop className="mx-auto h-8 w-8 text-[var(--color-text-muted)]" />
-            <p className="mt-2 text-sm font-medium text-[var(--color-text)]">
-              {assets.length === 0
-                ? 'Bạn chưa được cấp phát tài sản hoặc bản quyền SaaS nào'
-                : 'Không tìm thấy tài sản phù hợp với bộ lọc'}
-            </p>
-            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-              Bạn có thể gửi yêu cầu cấp phát mới ở biểu mẫu bên cạnh.
-            </p>
+            {effectiveMine && assets.length === 0 ? (
+              <>
+                <p className="mt-2 text-sm font-medium text-[var(--color-text)]">
+                  Bạn hiện chưa được gán trực tiếp tài sản cá nhân nào.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleToggleMine(false)}
+                  className="mt-3 inline-flex items-center rounded-lg border border-[var(--color-primary)] bg-[var(--color-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary-soft)]"
+                >
+                  Xem tất cả tài sản
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-sm font-medium text-[var(--color-text)]">
+                  {assets.length === 0
+                    ? 'Bạn chưa được cấp phát tài sản hoặc bản quyền SaaS nào'
+                    : 'Không tìm thấy tài sản phù hợp với bộ lọc'}
+                </p>
+                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                  Bạn có thể gửi yêu cầu cấp phát mới ở biểu mẫu bên cạnh.
+                </p>
+              </>
+            )}
           </div>
         )}
 

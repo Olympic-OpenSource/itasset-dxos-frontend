@@ -25,4 +25,7 @@ export const API_ENDPOINTS = {
   ANALYTICS_EMBEDDED_URL: '/analytics/embedded-url',
   CHATBOT_CAPABILITIES: '/chatbot/capabilities',
   CHATBOT_ASK: '/chatbot/ask',
+  INVOICES_VALIDATE: '/invoices/validate',
+  INVOICES_EXPORT_XML: '/invoices/export-xml',
+  INVOICES_GENERATE_PDF: '/invoices/generate-pdf',
 } as const;
