@@ -63,8 +63,11 @@ describe('FinOpsChatbot (FinOps Assistant)', () => {
 
     expect(await screen.findByText('Tóm tắt chi phí')).toBeInTheDocument();
     expect(screen.getAllByText('Engineering').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/Nguồn: assets, departments/i)).toBeInTheDocument();
-    expect(screen.getByText(/Công cụ: get_cost_summary/i)).toBeInTheDocument();
+    // Technical metadata is tucked behind a "Chi tiết" disclosure with friendly labels
+    expect(screen.getByText('Chi tiết')).toBeInTheDocument();
+    expect(screen.getByText('assets, departments')).toBeInTheDocument();
+    expect(screen.getByText('get_cost_summary')).toBeInTheDocument();
+    expect(screen.getByText('AI Groq (llama-3.3-70b-versatile)')).toBeInTheDocument();
 
     // Copy answer
     fireEvent.click(screen.getByRole('button', { name: /Sao chép câu trả lời/i }));
@@ -152,6 +155,30 @@ describe('FinOpsChatbot (FinOps Assistant)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Gửi/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/vượt quá giới hạn 1000 ký tự/i);
     expect(finopsApi.sendFinOpsChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows friendly labels instead of raw guardrail ids and marks refusals', async () => {
+    vi.mocked(finopsApi.sendFinOpsChatMessage).mockResolvedValueOnce({
+      reply: 'Câu hỏi này nằm ngoài phạm vi hỗ trợ.',
+      model: 'scope-guardrail',
+      sources: ['groq-fallback:NO_KEY'],
+      tool_calls: ['OUT_OF_SCOPE'],
+      allowed: false,
+    });
+    const onClose = vi.fn();
+    render(<FinOpsChatbot onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Vì sao chi phí IT tăng?' }));
+
+    expect(await screen.findByText('Câu hỏi này nằm ngoài phạm vi hỗ trợ.')).toBeInTheDocument();
+    expect(screen.getByText('Ngoài phạm vi')).toBeInTheDocument();
+    expect(screen.getByText(/Bộ lọc an toàn/)).toBeInTheDocument();
+    expect(screen.queryByText(/scope-guardrail/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/groq-fallback/)).not.toBeInTheDocument();
+    // Suggestions are not repeated under an active conversation
+    expect(screen.queryByRole('button', { name: 'Tóm tắt chi phí IT tháng này.' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Đóng cửa sổ FinOps Assistant/i }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('clears conversation history when Clear button is clicked', async () => {
