@@ -52,7 +52,8 @@ describe('MyAssets (Self-service [H])', () => {
         asset_tag: 'ENG-VM-01',
         name: 'sandbox-dev-01',
         asset_type: 'vm',
-        specs: { cpu: 0.5, memory_mb: 256, expires_at: '2026-12-08T10:00:00Z' },
+        // Relative expiry: a fixed date turned this VM into a second "Sắp hết hạn" badge once it was < 2 days away.
+        specs: { cpu: 0.5, memory_mb: 256, expires_at: new Date(Date.now() + 10 * 86_400_000).toISOString() },
         status: 'PROVISIONED',
         created_at: '2026-12-01T10:00:00Z',
       },
