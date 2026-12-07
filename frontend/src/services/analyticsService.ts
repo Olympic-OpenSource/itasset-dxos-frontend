@@ -10,7 +10,7 @@ export type AnalyticsEmbedSource = 'mock' | 'env' | 'backend' | 'legacy-backend'
 export interface ResolvedAnalyticsEmbed {
   iframeUrl: string;
   expiresInSeconds: number | null;
-  dashboardId: number | null;
+  dashboardId: number | string | null;
   source: AnalyticsEmbedSource;
 }
 
@@ -93,10 +93,7 @@ function mapContractResponse(
   return {
     iframeUrl: safeUrl,
     expiresInSeconds: normalizeExpirationSeconds(payload?.expires_in),
-    dashboardId:
-      typeof payload?.dashboard_id === 'number'
-        ? payload.dashboard_id
-        : (fallbackDashboardId ?? DEFAULT_DASHBOARD_ID),
+    dashboardId: payload?.dashboard_id ?? fallbackDashboardId ?? DEFAULT_DASHBOARD_ID,
     source,
   };
 }
@@ -125,7 +122,7 @@ function mapLegacyResponse(
  * Resolves the signed Metabase BI embed URL for /analytics following the v1.1 API contract:
  * 1) Mock mode (VITE_ANALYTICS_EMBED_MOCK=true) for parallel Frontend development without Backend
  * 2) Static fallback URL configured via VITE_METABASE_DASHBOARD_URL
- * 3) Live Backend endpoint GET /api/v1/analytics/embedded-url (falling back on 404 to legacy /analytics/metabase/embed)
+ * 3) Live Backend endpoint GET /api/v1/analytics/embedded-url (using the legacy endpoint on 404, 405 or 501)
  */
 export async function fetchEmbeddedAnalyticsUrl(
   options: FetchEmbeddedAnalyticsOptions = {},
@@ -149,7 +146,6 @@ export async function fetchEmbeddedAnalyticsUrl(
   try {
     const response = await apiClient.get<EmbeddedAnalyticsUrlResponse>(
       API_ENDPOINTS.ANALYTICS_EMBEDDED_URL,
-      options.dashboardId ? { params: { dashboard_id: options.dashboardId } } : undefined,
     );
     return mapContractResponse(response.data, 'backend', options.dashboardId);
   } catch (error) {

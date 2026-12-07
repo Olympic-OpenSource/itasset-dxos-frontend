@@ -61,26 +61,27 @@ describe('analyticsService (v1.1 Metabase Signed Embed Contract)', () => {
     expect(apiClient.get).not.toHaveBeenCalled();
   });
 
-  it('calls GET /api/v1/analytics/embedded-url and maps v1.1 contract fields', async () => {
-    vi.mocked(apiClient.get).mockResolvedValueOnce({
-      data: {
-        iframe_url: 'https://bi.dxos.local/embed/dashboard/jwt-123#bordered=false&titled=true',
-        expires_in: 600,
-        dashboard_id: 4,
-      },
-    });
+  it.each([4, 'Xq3Lk9uVnB2wP0aR7sT1y'])(
+    'preserves the server-selected dashboard ID %s without sending a dashboard selector',
+    async (dashboardId) => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: {
+          iframe_url: 'https://bi.dxos.local/embed/dashboard/jwt-123#bordered=false&titled=true',
+          expires_in: 600,
+          dashboard_id: dashboardId,
+        },
+      });
 
-    const resolved = await fetchEmbeddedAnalyticsUrl({ dashboardId: 4 });
-    expect(apiClient.get).toHaveBeenCalledWith(API_ENDPOINTS.ANALYTICS_EMBEDDED_URL, {
-      params: { dashboard_id: 4 },
-    });
-    expect(resolved).toEqual({
-      iframeUrl: 'https://bi.dxos.local/embed/dashboard/jwt-123#bordered=false&titled=true',
-      expiresInSeconds: 600,
-      dashboardId: 4,
-      source: 'backend',
-    });
-  });
+      const resolved = await fetchEmbeddedAnalyticsUrl({ dashboardId: 42 });
+      expect(apiClient.get).toHaveBeenCalledWith(API_ENDPOINTS.ANALYTICS_EMBEDDED_URL);
+      expect(resolved).toEqual({
+        iframeUrl: 'https://bi.dxos.local/embed/dashboard/jwt-123#bordered=false&titled=true',
+        expiresInSeconds: 600,
+        dashboardId,
+        source: 'backend',
+      });
+    },
+  );
 
   it('falls back to legacy /analytics/metabase/embed when /analytics/embedded-url returns 404', async () => {
     const notFoundErr: ApiError = {

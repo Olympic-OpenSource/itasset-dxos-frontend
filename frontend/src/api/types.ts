@@ -333,5 +333,5 @@ export interface MetabaseEmbedResponse {
 export interface EmbeddedAnalyticsUrlResponse {
   iframe_url: string;
   expires_in: number;
-  dashboard_id?: number;
+  dashboard_id: number | string;
 }
