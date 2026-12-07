@@ -93,7 +93,15 @@ VITE_KEYCLOAK_URL=http://localhost:8080
 VITE_KEYCLOAK_REALM=itasset-core
 VITE_KEYCLOAK_CLIENT_ID=frontend-web
 VITE_API_BASE_URL=http://localhost:9080/api/v1
+VITE_METABASE_BASE_URL=http://localhost:3002
+VITE_METABASE_DASHBOARD_URL=
+VITE_ANALYTICS_EMBED_MOCK=false
 ```
+
+### Nhúng trực tiếp Metabase BI (`/analytics`, v1.1)
+- **Giao ước API Contract:** `GET /api/v1/analytics/embedded-url` (truyền `Authorization: Bearer <token>`) trả về `{ iframe_url, expires_in, dashboard_id }`; dịch vụ trong `src/services/analyticsService.ts` tự tương thích lùi với `/api/v1/analytics/metabase/embed` nếu Backend chưa nâng cấp.
+- **Chế độ Mock song song:** đặt `VITE_ANALYTICS_EMBED_MOCK=true` hoặc khai báo URL fallback `VITE_METABASE_DASHBOARD_URL` trong `frontend/.env` để phát triển và kiểm thử giao diện `/analytics` (Iframe `>= 750px`, Skeleton Loading, nút `Làm mới dữ liệu`, `Mở toàn màn hình`, bộ đếm tự gia hạn token trước khi hết hạn `10` phút) mà không phụ thuộc Backend ký JWT.
+- **Bảo mật:** `METABASE_SECRET_KEY` chỉ cấu hình ở Backend `.env`, tuyệt đối không đưa xuống biến môi trường `VITE_*` hoặc mã nguồn Frontend.
 
 ---
 

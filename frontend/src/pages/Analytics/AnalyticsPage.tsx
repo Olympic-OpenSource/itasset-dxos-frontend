@@ -11,12 +11,11 @@ import {
   ShieldAlert,
   UserX,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchAnalyticsAssets,
   fetchAnalyticsFinOpsRecommendations,
   fetchAnalyticsUsers,
-  fetchMetabaseEmbedUrl,
 } from '../../api/analytics';
 import type {
   AnalyticsAssetItem,
@@ -24,9 +23,31 @@ import type {
   ApiError,
   FinOpsStatusResponse,
 } from '../../api/types';
+import { EmbedToolbar } from '../../components/analytics/EmbedToolbar';
 import { PageHeader } from '../../components/common/PageHeader';
 import { envConfig, sanitizeHttpUrl } from '../../config/env';
+import {
+  fetchEmbeddedAnalyticsUrl,
+  type ResolvedAnalyticsEmbed,
+} from '../../services/analyticsService';
 import { computeAnalyticsSummary, formatMoney } from './analyticsMetrics';
+
+function mapEmbedErrorMessage(error: unknown): ApiError {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    'status' in error &&
+    'message' in error
+  ) {
+    return error as ApiError;
+  }
+  return {
+    code: 'UNKNOWN',
+    status: null,
+    message: 'Không thể lấy URL nhúng Metabase BI từ Backend.',
+  };
+}
 
 export function AnalyticsPage() {
   const [assets, setAssets] = useState<AnalyticsAssetItem[]>([]);
@@ -35,24 +56,35 @@ export function AnalyticsPage() {
   const [kpiLoading, setKpiLoading] = useState(true);
   const [kpiError, setKpiError] = useState<ApiError | null>(null);
   const [partialNotice, setPartialNotice] = useState<string | null>(null);
-  const [backendEmbedUrl, setBackendEmbedUrl] = useState<string>('');
+
+  const [embedResolved, setEmbedResolved] = useState<ResolvedAnalyticsEmbed | null>(null);
+  const [embedTokenIssuedAt, setEmbedTokenIssuedAt] = useState<number | null>(null);
+  const [embedFetchLoading, setEmbedFetchLoading] = useState(true);
+  const [embedFetchError, setEmbedFetchError] = useState<ApiError | null>(null);
 
   const configuredEmbedUrl = sanitizeHttpUrl(envConfig.metabaseDashboardUrl);
-  const safeMetabaseEmbedUrl = configuredEmbedUrl || sanitizeHttpUrl(backendEmbedUrl);
+  const resolvedEmbedUrl = sanitizeHttpUrl(embedResolved?.iframeUrl ?? '');
+  const safeMetabaseEmbedUrl = resolvedEmbedUrl || configuredEmbedUrl;
   const safeMetabaseOpenUrl = safeMetabaseEmbedUrl || sanitizeHttpUrl(envConfig.metabaseBaseUrl);
 
   const [iframeLoading, setIframeLoading] = useState(Boolean(configuredEmbedUrl));
   const [iframeError, setIframeError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const embedContainerRef = useRef<HTMLDivElement | null>(null);
 
   const fetchDashboardData = useCallback(async () => {
-    const shouldFetchEmbed = !sanitizeHttpUrl(envConfig.metabaseDashboardUrl);
     const [assetsRes, usersRes, finopsRes, embedRes] = await Promise.allSettled([
       fetchAnalyticsAssets(),
       fetchAnalyticsUsers(),
       fetchAnalyticsFinOpsRecommendations(),
-      shouldFetchEmbed ? fetchMetabaseEmbedUrl() : Promise.resolve(null),
+      fetchEmbeddedAnalyticsUrl(),
     ]);
+
+    const embedOutcome =
+      embedRes.status === 'fulfilled'
+        ? { ok: true as const, embed: embedRes.value }
+        : { ok: false as const, error: mapEmbedErrorMessage(embedRes.reason) };
 
     if (assetsRes.status === 'rejected') {
       const apiErr = assetsRes.reason as ApiError;
@@ -63,6 +95,7 @@ export function AnalyticsPage() {
           status: apiErr?.status ?? null,
           message: apiErr?.message ?? 'Không thể tải dữ liệu tài sản từ Backend.',
         },
+        embedOutcome,
       };
     }
 
@@ -75,23 +108,52 @@ export function AnalyticsPage() {
     if (finopsRes.status === 'rejected') {
       warnings.push('Chưa lấy được trạng thái khuyến nghị tiết kiệm (/finops/recommendations).');
     }
-    const resolvedEmbedUrl =
-      embedRes.status === 'fulfilled' && embedRes.value?.embed_url ? embedRes.value.embed_url : '';
 
     return {
       ok: true as const,
       assets: assetsRes.value,
       users: loadedUsers,
       finops: loadedFinops,
-      embedUrl: resolvedEmbedUrl,
+      embedOutcome,
       notice: warnings.length > 0 ? warnings.join(' ') : null,
     };
   }, []);
+
+  const applyEmbedOutcome = useCallback(
+    (
+      embedOutcome:
+        | { ok: true; embed: ResolvedAnalyticsEmbed | null }
+        | { ok: false; error: ApiError },
+    ) => {
+      setEmbedFetchLoading(false);
+      if (!embedOutcome.ok) {
+        setEmbedResolved(null);
+        setEmbedTokenIssuedAt(null);
+        setEmbedFetchError(embedOutcome.error);
+        setIframeLoading(false);
+        return;
+      }
+
+      setEmbedFetchError(null);
+      if (embedOutcome.embed && sanitizeHttpUrl(embedOutcome.embed.iframeUrl)) {
+        setEmbedResolved(embedOutcome.embed);
+        setEmbedTokenIssuedAt(Date.now());
+        setIframeError(false);
+        setIframeLoading(true);
+      } else {
+        setEmbedResolved(null);
+        setEmbedTokenIssuedAt(null);
+        setIframeLoading(Boolean(configuredEmbedUrl));
+      }
+    },
+    [configuredEmbedUrl],
+  );
 
   useEffect(() => {
     let cancelled = false;
     void fetchDashboardData().then((result) => {
       if (cancelled) return;
+      applyEmbedOutcome(result.embedOutcome);
       if (!result.ok) {
         setKpiError(result.error);
       } else {
@@ -99,11 +161,6 @@ export function AnalyticsPage() {
         setAssets(result.assets);
         setUsers(result.users);
         setFinops(result.finops);
-        setBackendEmbedUrl(result.embedUrl);
-        if (sanitizeHttpUrl(result.embedUrl)) {
-          setIframeError(false);
-          setIframeLoading(true);
-        }
         setPartialNotice(result.notice);
       }
       setKpiLoading(false);
@@ -111,12 +168,26 @@ export function AnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [fetchDashboardData]);
+  }, [fetchDashboardData, applyEmbedOutcome]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const container = embedContainerRef.current;
+      setIsFullscreen(Boolean(container && document.fullscreenElement === container));
+    };
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, []);
 
   const handleRefreshAll = async () => {
     setKpiLoading(true);
     setKpiError(null);
     setPartialNotice(null);
+    setEmbedFetchLoading(true);
+    setEmbedFetchError(null);
     if (safeMetabaseEmbedUrl) {
       setIframeError(false);
       setIframeLoading(true);
@@ -124,38 +195,51 @@ export function AnalyticsPage() {
     }
 
     const result = await fetchDashboardData();
+    applyEmbedOutcome(result.embedOutcome);
     if (!result.ok) {
       setKpiError(result.error);
     } else {
       setAssets(result.assets);
       setUsers(result.users);
       setFinops(result.finops);
-      setBackendEmbedUrl(result.embedUrl);
-      if (sanitizeHttpUrl(result.embedUrl)) {
-        setIframeError(false);
-        setIframeLoading(true);
-      }
       setPartialNotice(result.notice);
     }
     setKpiLoading(false);
   };
 
-  const handleRetryMetabase = () => {
+  const handleRefreshMetabaseOnly = useCallback(async () => {
+    setEmbedFetchLoading(true);
+    setEmbedFetchError(null);
     setIframeError(false);
     setIframeLoading(true);
     setReloadKey((k) => k + 1);
-    if (!configuredEmbedUrl) {
-      void fetchMetabaseEmbedUrl()
-        .then((res) => {
-          if (res?.embed_url) {
-            setBackendEmbedUrl(res.embed_url);
-          }
-        })
-        .catch(() => {
-          setIframeLoading(false);
-        });
+
+    try {
+      const nextEmbed = await fetchEmbeddedAnalyticsUrl();
+      applyEmbedOutcome({ ok: true, embed: nextEmbed });
+    } catch (error) {
+      applyEmbedOutcome({ ok: false, error: mapEmbedErrorMessage(error) });
     }
-  };
+  }, [applyEmbedOutcome]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const container = embedContainerRef.current;
+    if (!container) return;
+
+    try {
+      if (document.fullscreenElement === container) {
+        if (typeof document.exitFullscreen === 'function') {
+          await document.exitFullscreen();
+        }
+        setIsFullscreen(false);
+      } else if (typeof container.requestFullscreen === 'function') {
+        await container.requestFullscreen();
+        setIsFullscreen(true);
+      }
+    } catch {
+      setIsFullscreen(Boolean(document.fullscreenElement === container));
+    }
+  }, []);
 
   const summary = useMemo(
     () => computeAnalyticsSummary(assets, users, finops),
@@ -478,18 +562,80 @@ export function AnalyticsPage() {
         </div>
 
         <div className="p-5">
-          {!safeMetabaseEmbedUrl && (
+          {embedFetchLoading && !safeMetabaseEmbedUrl && (
+            <div
+              role="status"
+              aria-label="Đang tải bảng điều khiển Metabase"
+              className="space-y-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-5"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--color-primary)]" />
+                  <span>Đang tải bảng điều khiển Metabase...</span>
+                </div>
+                <div className="h-6 w-36 animate-pulse rounded-md bg-[var(--color-surface-muted)]" />
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="h-72 animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]" />
+                <div className="h-72 animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]" />
+                <div className="h-72 animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]" />
+                <div className="h-72 animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]" />
+              </div>
+            </div>
+          )}
+
+          {!embedFetchLoading && embedFetchError && !safeMetabaseEmbedUrl && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-[var(--color-danger-soft)] p-6 text-center text-sm text-[var(--color-danger)]"
+            >
+              <p className="font-semibold">
+                {embedFetchError.status === 401
+                  ? 'Phiên xác thực đã hết hạn (HTTP 401)'
+                  : 'Không thể khởi tạo phiên nhúng Metabase BI'}
+              </p>
+              <p className="mt-1 text-xs">{embedFetchError.message}</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshMetabaseOnly()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-danger)] hover:bg-red-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Thử kết nối lại
+                </button>
+                {safeMetabaseOpenUrl && (
+                  <a
+                    href={safeMetabaseOpenUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Mở Metabase trong tab mới
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!embedFetchLoading && !embedFetchError && !safeMetabaseEmbedUrl && (
             <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] p-6 text-sm text-[var(--color-text-secondary)]">
               <p className="font-semibold text-[var(--color-text)]">
                 Chưa bật nhúng iframe Metabase (Chế độ an toàn)
               </p>
               <p className="mt-1.5 text-xs leading-relaxed">
                 Dịch vụ Metabase (<code className="font-mono">:3002</code>) hiện chưa chạy hoặc Backend
-                chưa bật cấu hình ký JWT (<code className="font-mono">/api/v1/analytics/metabase/embed</code>).
+                chưa bật endpoint ký JWT (<code className="font-mono">/api/v1/analytics/embedded-url</code>).
                 Để bảo đảm an toàn dữ liệu, giao diện không bật Public Dashboard trái phép và không lưu
                 khóa bí mật ký token trên trình duyệt.
               </p>
               <ul className="mt-3 list-disc space-y-1 pl-5 text-xs">
+                <li>
+                  Nếu đang phát triển song song trước khi Backend sẵn sàng: bật{' '}
+                  <code className="font-mono">VITE_ANALYTICS_EMBED_MOCK=true</code> trong{' '}
+                  <code className="font-mono">frontend/.env</code>.
+                </li>
                 <li>
                   Nếu đã cấu hình URL nhúng ký từ server-side: thiết lập{' '}
                   <code className="font-mono">VITE_METABASE_DASHBOARD_URL</code> trong{' '}
@@ -530,7 +676,7 @@ export function AnalyticsPage() {
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  onClick={handleRetryMetabase}
+                  onClick={() => void handleRefreshMetabaseOnly()}
                   className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-danger)] hover:bg-red-50"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -553,24 +699,66 @@ export function AnalyticsPage() {
 
           {safeMetabaseEmbedUrl && !iframeError && (
             <div className="space-y-2">
-              <div className="relative min-h-[640px] w-full overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)]">
-                {iframeLoading && (
-                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-[var(--color-surface)]/85 text-sm text-[var(--color-text-secondary)]">
-                    <Loader2 className="h-5 w-5 animate-spin text-[var(--color-primary)]" />
-                    <span>Đang tải bảng điều khiển Metabase...</span>
-                  </div>
-                )}
-                <iframe
-                  key={reloadKey}
-                  src={safeMetabaseEmbedUrl}
-                  title="ITAsset & FinOps — Cost Analytics"
-                  className="h-[680px] w-full border-0"
-                  onLoad={() => setIframeLoading(false)}
-                  onError={() => {
-                    setIframeLoading(false);
-                    setIframeError(true);
-                  }}
+              <div
+                ref={embedContainerRef}
+                data-testid="metabase-embed-container"
+                className={`overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xs ${
+                  isFullscreen ? 'flex h-screen w-screen flex-col rounded-none border-0' : ''
+                }`}
+              >
+                <EmbedToolbar
+                  source={embedResolved?.source ?? (configuredEmbedUrl ? 'env' : null)}
+                  expiresInSeconds={embedResolved?.expiresInSeconds ?? null}
+                  tokenIssuedAt={embedTokenIssuedAt}
+                  isRefreshing={embedFetchLoading || iframeLoading}
+                  isFullscreen={isFullscreen}
+                  openUrl={safeMetabaseOpenUrl}
+                  onRefresh={() => void handleRefreshMetabaseOnly()}
+                  onToggleFullscreen={() => void handleToggleFullscreen()}
+                  onAutoRenew={() => void handleRefreshMetabaseOnly()}
                 />
+
+                <div
+                  className={`relative w-full overflow-hidden bg-[var(--color-bg)] ${
+                    isFullscreen ? 'flex-1' : 'min-h-[750px]'
+                  }`}
+                >
+                  {iframeLoading && (
+                    <div
+                      role="status"
+                      aria-label="Đang tải bảng điều khiển Metabase"
+                      className="absolute inset-0 z-10 flex flex-col justify-between bg-[var(--color-surface)]/95 p-5"
+                    >
+                      <div className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
+                        <Loader2 className="h-5 w-5 animate-spin text-[var(--color-primary)]" />
+                        <span>Đang tải bảng điều khiển Metabase...</span>
+                      </div>
+                      <div className="my-4 grid flex-1 grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className="animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]" />
+                        <div className="animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]" />
+                        <div className="animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]" />
+                        <div className="animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]" />
+                      </div>
+                      <p className="text-xs text-[var(--color-text-muted)]">
+                        Đang nạp 4 biểu đồ FinOps: Chi phí tháng, Tỷ trọng phòng ban, Zombie VM, ORPHANED.
+                      </p>
+                    </div>
+                  )}
+                  <iframe
+                    key={reloadKey}
+                    src={safeMetabaseEmbedUrl}
+                    title="ITAsset & FinOps — Cost Analytics"
+                    allow="fullscreen"
+                    className={`w-full border-0 ${
+                      isFullscreen ? 'h-full min-h-[750px]' : 'h-[750px] min-h-[750px]'
+                    }`}
+                    onLoad={() => setIframeLoading(false)}
+                    onError={() => {
+                      setIframeLoading(false);
+                      setIframeError(true);
+                    }}
+                  />
+                </div>
               </div>
               <p className="text-xs text-[var(--color-text-muted)]">
                 Nếu trình duyệt chặn nhúng iframe theo chính sách bảo mật (X-Frame-Options/CSP), hãy
