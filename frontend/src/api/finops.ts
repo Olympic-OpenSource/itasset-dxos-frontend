@@ -54,8 +54,9 @@ export async function sendFinOpsChatMessage(
   if (payload.context) {
     body.context = payload.context;
   }
+  // Backend AI path (Groq agent / local LLM) is bounded at ~30 s; keep the UI deadline above it.
   const response = await apiClient.post<ChatbotAskResponse>(API_ENDPOINTS.CHATBOT_ASK, body, {
-    timeout: 45_000,
+    timeout: 60_000,
   });
   const data = response.data;
   return {
@@ -63,6 +64,7 @@ export async function sendFinOpsChatMessage(
     model: data.model,
     sources: data.sources,
     tool_calls: data.intent ? [data.intent] : undefined,
+    allowed: data.allowed,
     updated_at: new Date().toISOString(),
   };
 }

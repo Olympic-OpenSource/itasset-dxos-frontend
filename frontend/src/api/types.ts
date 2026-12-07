@@ -300,6 +300,8 @@ export interface FinOpsChatResponse {
   updated_at?: string;
   tool_calls?: string[];
   request_id?: string;
+  /** false when the assistant refused (out of scope, RBAC, privacy guardrail). */
+  allowed?: boolean;
 }
 
 export interface ChatbotAccessDecision {

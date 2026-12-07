@@ -4,14 +4,13 @@ import {
   Bot,
   Check,
   Copy,
-  Loader2,
   RefreshCw,
-  Send,
+  SendHorizontal,
+  ShieldAlert,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
   Trash2,
-  User,
   X,
 } from 'lucide-react';
 import {
@@ -24,7 +23,13 @@ import {
 import { sendFinOpsChatMessage } from '../../api/finops';
 import type { ApiError, FinOpsChatMessage } from '../../api/types';
 import { ChatMarkdown } from './ChatMarkdown';
-import { SUGGESTED_FINOPS_QUESTIONS } from './finopsHelpers';
+import {
+  SUGGESTED_FINOPS_QUESTIONS,
+  describeChatModel,
+  describeChatSource,
+  describeChatTopic,
+  isGroqFallback,
+} from './finopsHelpers';
 
 const MAX_HISTORY_MESSAGES = 12;
 const MIN_MESSAGE_LENGTH = 2;
@@ -37,9 +42,9 @@ interface ChatEntry extends FinOpsChatMessage {
   createdAtLabel: string;
   model?: string;
   sources?: string[];
-  updatedAt?: string;
   toolCalls?: string[];
   requestId?: string;
+  allowed?: boolean;
 }
 
 export interface FinOpsChatbotProps {
@@ -48,6 +53,8 @@ export interface FinOpsChatbotProps {
   dashboardView?: string;
   selectedMetric?: string | null;
   onClearContext?: () => void;
+  /** When given, a close button is shown in the header (used by the floating panel). */
+  onClose?: () => void;
 }
 
 function formatChatError(err: unknown): string {
@@ -82,12 +89,58 @@ function formatChatError(err: unknown): string {
   );
 }
 
+function timeLabel(): string {
+  return new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+}
+
+function AnswerDetails({ msg }: { msg: ChatEntry }) {
+  const engine = describeChatModel(msg.model);
+  const topics = (msg.toolCalls ?? []).map(describeChatTopic);
+  const sources = (msg.sources ?? [])
+    .map(describeChatSource)
+    .filter((s): s is string => Boolean(s));
+  const offline = isGroqFallback(msg.sources);
+  if (!engine && topics.length === 0 && sources.length === 0) return null;
+
+  return (
+    <details className="group text-[11px] text-[var(--color-text-muted)]">
+      <summary className="cursor-pointer list-none select-none hover:text-[var(--color-text)] [&::-webkit-details-marker]:hidden">
+        <span className="underline decoration-dotted underline-offset-2">Chi tiết</span>
+      </summary>
+      <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+        {topics.length > 0 && (
+          <>
+            <dt>Chủ đề:</dt>
+            <dd>{topics.join(', ')}</dd>
+          </>
+        )}
+        {engine && (
+          <>
+            <dt>Trả lời bởi:</dt>
+            <dd>
+              {engine}
+              {offline && ' — AI trực tuyến tạm không khả dụng'}
+            </dd>
+          </>
+        )}
+        {sources.length > 0 && (
+          <>
+            <dt>Nguồn:</dt>
+            <dd className="break-words">{sources.join(', ')}</dd>
+          </>
+        )}
+      </dl>
+    </details>
+  );
+}
+
 export function FinOpsChatbot({
   selectedRecommendationId = null,
   selectedRecommendationLabel = null,
   dashboardView = 'finops-ai',
   selectedMetric = null,
   onClearContext,
+  onClose,
 }: FinOpsChatbotProps) {
   const [messages, setMessages] = useState<ChatEntry[]>([]);
   const [inputValue, setInputValue] = useState('');
@@ -102,16 +155,16 @@ export function FinOpsChatbot({
 
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (el && (messages.length > 0 || isSending)) {
+    if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, isSending]);
+  }, [messages.length, isSending, errorMessage]);
 
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`;
   }, [inputValue]);
 
   const dispatchMessage = async (text: string, isRetry = false) => {
@@ -133,16 +186,11 @@ export function FinOpsChatbot({
     setErrorMessage(null);
     setLastFailedPrompt(null);
 
-    const nowLabel = new Date().toLocaleTimeString('vi-VN', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
     const userEntry: ChatEntry = {
       id: `u-${Date.now()}`,
       role: 'user',
       content: trimmed,
-      createdAtLabel: nowLabel,
+      createdAtLabel: timeLabel(),
     };
 
     const historySource = isRetry ? messages.slice(0, -1) : messages;
@@ -187,15 +235,12 @@ export function FinOpsChatbot({
         id: `a-${Date.now()}`,
         role: 'assistant',
         content: response.reply,
-        createdAtLabel: new Date().toLocaleTimeString('vi-VN', {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
+        createdAtLabel: timeLabel(),
         model: response.model,
         sources: response.sources,
-        updatedAt: response.updated_at,
         toolCalls: response.tool_calls,
         requestId: response.request_id,
+        allowed: response.allowed,
       };
       setMessages((prev) => [...prev, assistantEntry]);
     } catch (err: unknown) {
@@ -203,6 +248,7 @@ export function FinOpsChatbot({
       setLastFailedPrompt(trimmed);
     } finally {
       setIsSending(false);
+      textareaRef.current?.focus();
     }
   };
 
@@ -212,7 +258,7 @@ export function FinOpsChatbot({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void dispatchMessage(inputValue);
     }
@@ -246,62 +292,74 @@ export function FinOpsChatbot({
     }));
   };
 
+  const iconButton =
+    'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]';
+
   return (
     <section
       aria-label="FinOps Assistant"
-      className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs"
+      className="flex h-full min-h-[420px] flex-col bg-[var(--color-surface)]"
     >
       {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-[var(--color-border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-[var(--color-text)]">FinOps Assistant</h2>
-            <p className="text-xs text-[var(--color-text-secondary)]">
-              Trợ lý AI giúp bạn hiểu chi phí IT, quản lý tài sản và tìm cơ hội tối ưu ngân sách.
-            </p>
-          </div>
+      <header className="flex shrink-0 items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+          <Sparkles className="h-[18px] w-[18px]" />
         </div>
-
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-[var(--color-text)]">FinOps Assistant</h2>
+          <p className="truncate text-xs text-[var(--color-text-secondary)]">
+            Hỏi về chi phí, tài sản và quy chế IT
+          </p>
+        </div>
         {messages.length > 0 && (
           <button
             type="button"
             onClick={handleClear}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+            aria-label="Xóa hội thoại"
+            title="Xóa hội thoại"
+            className={iconButton}
           >
-            <Trash2 className="h-3.5 w-3.5" />
-            Xóa hội thoại
+            <Trash2 className="h-4 w-4" />
           </button>
         )}
-      </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng cửa sổ FinOps Assistant"
+            title="Đóng (Esc)"
+            className={iconButton}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </header>
 
-      {/* Message History / Welcome Screen */}
+      {/* Conversation: the only scrollable region */}
       <div
         ref={scrollContainerRef}
         aria-live="polite"
-        className="mt-4 max-h-[440px] min-h-[240px] space-y-3 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-[var(--color-bg)] px-4 py-4"
       >
         {messages.length === 0 ? (
-          <div className="mx-auto max-w-2xl py-4 text-center">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+          <div className="flex h-full flex-col items-center justify-center py-2 text-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
               <Bot className="h-6 w-6" />
             </div>
-            <p className="mt-3 text-sm font-medium text-[var(--color-text)]">
+            <p className="mt-3 max-w-xs text-sm font-medium text-[var(--color-text)]">
               Xin chào! Tôi có thể giúp bạn hiểu rõ hơn về chi phí và tài sản IT của doanh nghiệp.
             </p>
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              Chọn nhanh một gợi ý bên dưới hoặc đặt câu hỏi bằng tiếng Việt tự nhiên:
+              Chọn một gợi ý hoặc tự đặt câu hỏi bằng tiếng Việt:
             </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <div className="mt-4 flex w-full flex-col gap-2">
               {SUGGESTED_FINOPS_QUESTIONS.map((q) => (
                 <button
                   key={q}
                   type="button"
                   disabled={isSending}
                   onClick={() => void dispatchMessage(q)}
-                  className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] shadow-2xs transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] hover:text-[var(--color-primary)] disabled:opacity-50"
+                  className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-left text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] hover:text-[var(--color-primary)] disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -310,207 +368,182 @@ export function FinOpsChatbot({
           </div>
         ) : (
           messages.map((msg) => {
-            const currentRating = ratings[msg.id] ?? null;
-            return (
-              <div
-                key={msg.id}
-                className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
-                {msg.role === 'assistant' && (
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-                    <Bot className="h-4 w-4" />
+            if (msg.role === 'user') {
+              return (
+                <div key={msg.id} className="flex flex-col items-end">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[var(--color-primary)] px-3.5 py-2 text-sm leading-relaxed text-white">
+                    <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                   </div>
-                )}
+                  <span className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+                    {msg.createdAtLabel}
+                  </span>
+                </div>
+              );
+            }
 
+            const currentRating = ratings[msg.id] ?? null;
+            const refused = msg.allowed === false;
+            return (
+              <div key={msg.id} className="flex gap-2.5">
                 <div
-                  className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                    msg.role === 'user'
-                      ? 'bg-[var(--color-primary)] text-white'
-                      : 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]'
+                  className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                    refused
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]'
                   }`}
                 >
-                  {msg.role === 'assistant' ? (
-                    <ChatMarkdown content={msg.content} />
-                  ) : (
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  )}
-
+                  {refused ? <ShieldAlert className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+                </div>
+                <div className="min-w-0 max-w-[88%] flex-1">
                   <div
-                    className={`mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-1.5 text-[11px] ${
-                      msg.role === 'user'
-                        ? 'border-white/20 text-white/80'
-                        : 'border-[var(--color-border)] text-[var(--color-text-muted)]'
+                    className={`rounded-2xl rounded-tl-md border px-3.5 py-2.5 text-sm leading-relaxed break-words text-[var(--color-text)] ${
+                      refused
+                        ? 'border-amber-200 bg-amber-50'
+                        : 'border-[var(--color-border)] bg-[var(--color-surface)]'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <ChatMarkdown content={msg.content} />
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-muted)]">
+                    <div className="flex items-start gap-2">
                       <span>{msg.createdAtLabel}</span>
-                      {msg.sources && msg.sources.length > 0 && (
-                        <span>• Nguồn: {msg.sources.join(', ')}</span>
-                      )}
-                      {msg.toolCalls && msg.toolCalls.length > 0 && (
-                        <span>• Công cụ: {msg.toolCalls.join(', ')}</span>
-                      )}
-                      {msg.model && <span>• Model: {msg.model}</span>}
-                      {msg.updatedAt && <span>• Cập nhật: {msg.updatedAt}</span>}
+                      <AnswerDetails msg={msg} />
                     </div>
-
-                    {msg.role === 'assistant' && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(msg.id, msg.content)}
-                          aria-label="Sao chép câu trả lời"
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
-                        >
-                          {copiedId === msg.id ? (
-                            <>
-                              <Check className="h-3 w-3 text-[var(--color-success)]" />
-                              <span className="text-[var(--color-success)]">Đã chép</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>Sao chép</span>
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Đánh giá hữu ích"
-                          aria-pressed={currentRating === 'up'}
-                          onClick={() => handleRate(msg.id, 'up')}
-                          className={`rounded p-1 hover:bg-[var(--color-surface-muted)] ${
-                            currentRating === 'up'
-                              ? 'text-[var(--color-success)]'
-                              : 'text-[var(--color-text-muted)]'
-                          }`}
-                        >
-                          <ThumbsUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Đánh giá chưa hữu ích"
-                          aria-pressed={currentRating === 'down'}
-                          onClick={() => handleRate(msg.id, 'down')}
-                          className={`rounded p-1 hover:bg-[var(--color-surface-muted)] ${
-                            currentRating === 'down'
-                              ? 'text-[var(--color-danger)]'
-                              : 'text-[var(--color-text-muted)]'
-                          }`}
-                        >
-                          <ThumbsDown className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(msg.id, msg.content)}
+                        aria-label="Sao chép câu trả lời"
+                        title="Sao chép"
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
+                      >
+                        {copiedId === msg.id ? (
+                          <>
+                            <Check className="h-3 w-3 text-[var(--color-success)]" />
+                            <span className="text-[var(--color-success)]">Đã chép</span>
+                          </>
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Đánh giá hữu ích"
+                        aria-pressed={currentRating === 'up'}
+                        title="Hữu ích"
+                        onClick={() => handleRate(msg.id, 'up')}
+                        className={`rounded p-1 hover:bg-[var(--color-surface-muted)] ${
+                          currentRating === 'up' ? 'text-[var(--color-success)]' : ''
+                        }`}
+                      >
+                        <ThumbsUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Đánh giá chưa hữu ích"
+                        aria-pressed={currentRating === 'down'}
+                        title="Chưa hữu ích"
+                        onClick={() => handleRate(msg.id, 'down')}
+                        className={`rounded p-1 hover:bg-[var(--color-surface-muted)] ${
+                          currentRating === 'down' ? 'text-[var(--color-danger)]' : ''
+                        }`}
+                      >
+                        <ThumbsDown className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-
-                {msg.role === 'user' && (
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700">
-                    <User className="h-4 w-4" />
-                  </div>
-                )}
               </div>
             );
           })
         )}
 
         {isSending && (
-          <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--color-primary)]" />
-            <span>FinOps Assistant đang phân tích dữ liệu...</span>
+          <div className="flex items-center gap-2.5" role="status">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+              <Bot className="h-4 w-4" />
+            </div>
+            <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5">
+              <span className="flex gap-1" aria-hidden="true">
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--color-primary)] [animation-delay:-0.3s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--color-primary)] [animation-delay:-0.15s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--color-primary)]" />
+              </span>
+              <span className="text-xs text-[var(--color-text-secondary)]">Đang trả lời…</span>
+            </div>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-red-200 bg-[var(--color-danger-soft)] p-3 text-xs text-[var(--color-danger)]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="flex-1">{errorMessage}</span>
+            {lastFailedPrompt && (
+              <button
+                type="button"
+                onClick={() => void dispatchMessage(lastFailedPrompt, true)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-0.5 font-medium hover:bg-red-50"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Thử lại
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Quick Suggestions strip during active conversation */}
-      {messages.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {SUGGESTED_FINOPS_QUESTIONS.slice(0, 3).map((q) => (
-            <button
-              key={q}
-              type="button"
-              disabled={isSending}
-              onClick={() => void dispatchMessage(q)}
-              className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-muted)]/60 px-2.5 py-1 text-[11px] font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-50"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Error State & Retry */}
-      {errorMessage && (
-        <div
-          role="alert"
-          className="mt-3 flex flex-col gap-2 rounded-lg border border-red-200 bg-[var(--color-danger-soft)] p-3 text-xs text-[var(--color-danger)] sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{errorMessage}</span>
+      {/* Composer */}
+      <div className="shrink-0 border-t border-[var(--color-border)] px-3 pb-3 pt-2.5">
+        {selectedRecommendationId && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--color-primary-soft)] px-2.5 py-1 text-xs text-[var(--color-primary)]">
+            <span className="truncate">
+              Đang hỏi theo ngữ cảnh:{' '}
+              <strong className="font-semibold">
+                {selectedRecommendationLabel || selectedRecommendationId}
+              </strong>
+            </span>
+            {onClearContext && (
+              <button
+                type="button"
+                onClick={onClearContext}
+                aria-label="Bỏ ngữ cảnh đang chọn"
+                className="rounded p-0.5 hover:bg-blue-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-          {lastFailedPrompt && (
-            <button
-              type="button"
-              onClick={() => void dispatchMessage(lastFailedPrompt, true)}
-              className="inline-flex shrink-0 items-center gap-1 self-start rounded-md border border-red-300 bg-white px-2.5 py-1 font-medium text-[var(--color-danger)] hover:bg-red-50"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Thử lại
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Active Dashboard / Recommendation Context Pill */}
-      {selectedRecommendationId && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-[var(--color-primary-soft)] px-3 py-1.5 text-xs text-[var(--color-primary)]">
-          <span className="truncate">
-            Đang hỏi theo ngữ cảnh:{' '}
-            <strong className="font-semibold">
-              {selectedRecommendationLabel || selectedRecommendationId}
-            </strong>
-          </span>
-          {onClearContext && (
-            <button
-              type="button"
-              onClick={onClearContext}
-              aria-label="Bỏ ngữ cảnh đang chọn"
-              className="rounded p-0.5 hover:bg-blue-100"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Input Form */}
-      <form onSubmit={handleSubmit} className="mt-3 flex items-end gap-2">
-        <textarea
-          ref={textareaRef}
-          rows={1}
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={isSending}
-          placeholder="Hỏi về chi phí hoặc tài sản IT của bạn..."
-          aria-label="Hỏi về chi phí hoặc tài sản IT của bạn"
-          className="max-h-[140px] flex-1 resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)] disabled:opacity-60"
-        />
-        <button
-          type="submit"
-          disabled={isSending || inputValue.trim().length === 0}
-          className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+        )}
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-end gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] py-1.5 pl-3 pr-1.5 focus-within:border-[var(--color-primary)] focus-within:ring-1 focus-within:ring-[var(--color-primary)]"
         >
-          <Send className="h-4 w-4" />
-          Gửi
-        </button>
-      </form>
-      <p className="mt-1.5 text-[11px] text-[var(--color-text-muted)]">
-        Nhấn <kbd className="rounded border border-[var(--color-border)] px-1 font-mono">Enter</kbd> để gửi,{' '}
-        <kbd className="rounded border border-[var(--color-border)] px-1 font-mono">Shift + Enter</kbd> để xuống dòng.
-      </p>
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            onKeyDown={handleKeyDown}
+            maxLength={MAX_MESSAGE_LENGTH + 1}
+            placeholder="Hỏi về chi phí hoặc tài sản IT của bạn..."
+            aria-label="Hỏi về chi phí hoặc tài sản IT của bạn"
+            title="Enter để gửi, Shift + Enter để xuống dòng"
+            className="max-h-[120px] flex-1 resize-none self-center bg-transparent py-1 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none"
+          />
+          <button
+            type="submit"
+            aria-label="Gửi"
+            title="Gửi (Enter)"
+            disabled={isSending || inputValue.trim().length === 0}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary)] text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <SendHorizontal className="h-4 w-4" />
+          </button>
+        </form>
+      </div>
     </section>
   );
 }
