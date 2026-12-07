@@ -10,19 +10,17 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
-  extractPokaYokeViolations,
+  errorMessage,
+  extractPokaYokeFailure,
   fetchInvoiceDepartments,
   generateInvoicePdf,
+  type GeneratePdfResult,
   type InvoiceDepartmentOption,
-  validateInvoiceCompliance,
-} from '../../api/invoiceCompliance';
-import type {
-  ApiError,
-  InvoiceFilterPayload,
-  InvoicePdfResponse,
-  InvoiceSummaryData,
-  PokaYokeViolation,
-} from '../../api/types';
+  type InvoiceFilterPayload,
+  type InvoiceSummary,
+  type PokaYokeViolation,
+  validateInvoice,
+} from '../../api/invoices';
 import { PokaYokeAlertModal } from './PokaYokeAlertModal';
 import { printInvoiceDocument } from './printInvoice';
 
@@ -49,22 +47,28 @@ export function InvoiceBillingTab() {
   const [buyerAddress, setBuyerAddress] = useState('Tầng 8, Tòa nhà Công nghệ FITHOU, Hà Nội');
 
   const [isVerified, setIsVerified] = useState(false);
-  const [invoiceSummary, setInvoiceSummary] = useState<InvoiceSummaryData | null>(null);
+  const [invoiceSummary, setInvoiceSummary] = useState<InvoiceSummary | null>(null);
   const [violations, setViolations] = useState<PokaYokeViolation[]>([]);
   const [isAlertOpen, setIsAlertOpen] = useState(false);
 
   const [isValidating, setIsValidating] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
-  const [pdfResult, setPdfResult] = useState<InvoicePdfResponse | null>(null);
+  const [pdfResult, setPdfResult] = useState<GeneratePdfResult | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchInvoiceDepartments().then((list) => {
-      if (!cancelled) {
-        setDepartments(list);
-      }
-    });
+    void fetchInvoiceDepartments()
+      .then((list) => {
+        if (!cancelled) {
+          setDepartments(list);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDepartments([]);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -93,21 +97,20 @@ export function InvoiceBillingTab() {
     setGeneralError(null);
     setPdfResult(null);
     try {
-      const data = await validateInvoiceCompliance(buildPayload());
+      const data = await validateInvoice(buildPayload());
       setInvoiceSummary(data);
       setIsVerified(true);
       setViolations([]);
       setIsAlertOpen(false);
     } catch (err: unknown) {
       setIsVerified(false);
-      const foundViolations = await extractPokaYokeViolations(err);
-      if (foundViolations.length > 0) {
-        setViolations(foundViolations);
+      const failure = extractPokaYokeFailure(err);
+      if (failure && failure.violations.length > 0) {
+        setViolations(failure.violations);
         setIsAlertOpen(true);
       } else {
-        const apiErr = err as ApiError;
         setGeneralError(
-          apiErr?.message ?? 'Không thể kiểm tra dữ liệu hóa đơn FinOps. Vui lòng thử lại.',
+          errorMessage(err, 'Không thể kiểm tra dữ liệu hóa đơn FinOps. Vui lòng thử lại.'),
         );
       }
     } finally {
@@ -128,14 +131,13 @@ export function InvoiceBillingTab() {
       const result = await generateInvoicePdf(buildPayload());
       setPdfResult(result);
     } catch (err: unknown) {
-      const foundViolations = await extractPokaYokeViolations(err);
-      if (foundViolations.length > 0) {
+      const failure = extractPokaYokeFailure(err);
+      if (failure && failure.violations.length > 0) {
         setIsVerified(false);
-        setViolations(foundViolations);
+        setViolations(failure.violations);
         setIsAlertOpen(true);
       } else {
-        const apiErr = err as ApiError;
-        setGeneralError(apiErr?.message ?? 'Không thể kết xuất PDF lên MinIO.');
+        setGeneralError(errorMessage(err, 'Không thể kết xuất PDF lên MinIO.'));
       }
     } finally {
       setIsGeneratingPdf(false);
@@ -198,7 +200,8 @@ export function InvoiceBillingTab() {
                 setDepartmentId(nextId);
                 const selected = departments.find((d) => d.id === nextId);
                 if (selected) {
-                  setBuyerName(selected.name);
+                  const parts = selected.label.split(' — ');
+                  setBuyerName(parts[1] ?? selected.label);
                 }
                 invalidateVerification();
               }}
@@ -207,7 +210,7 @@ export function InvoiceBillingTab() {
               <option value="">Tất cả phòng ban</option>
               {departments.map((dept) => (
                 <option key={dept.id} value={dept.id}>
-                  {dept.name} ({dept.code})
+                  {dept.label}
                 </option>
               ))}
             </select>
@@ -446,8 +449,10 @@ export function InvoiceBillingTab() {
 
           {/* 3. Payment Bar */}
           <div className="mt-4 border-l-4 border-blue-600 bg-slate-50 px-4 py-2.5 text-xs text-slate-800">
-            <strong>Hình thức thanh toán:</strong> {invoiceSummary.payment_method} &nbsp;|&nbsp;{' '}
-            <strong>Đơn vị tiền tệ:</strong> {invoiceSummary.currency}
+            <strong>Hình thức thanh toán:</strong>{' '}
+            {invoiceSummary.payment_method ||
+              'Chuyển khoản / Phân bổ ngân sách nội bộ (Chargeback)'}{' '}
+            &nbsp;|&nbsp; <strong>Đơn vị tiền tệ:</strong> {invoiceSummary.currency || 'VND'}
           </div>
 
           {/* 4. 7-Column Service Table */}
@@ -529,7 +534,13 @@ export function InvoiceBillingTab() {
               <div className="flex items-center justify-between text-slate-700">
                 <span>Tổng tiền dịch vụ chịu thuế (10%):</span>
                 <span className="font-mono font-medium">
-                  {formatVnd(invoiceSummary.taxable_subtotal_vnd)} đ
+                  {formatVnd(
+                    invoiceSummary.taxable_subtotal_vnd ??
+                      invoiceSummary.items
+                        .filter((i) => i.vat_rate !== 'KCT')
+                        .reduce((acc, i) => acc + i.amount_before_tax_vnd, 0),
+                  )}{' '}
+                  đ
                 </span>
               </div>
               <div className="flex items-center justify-between text-slate-700">
@@ -541,7 +552,13 @@ export function InvoiceBillingTab() {
               <div className="flex items-center justify-between text-slate-700">
                 <span>Dịch vụ không chịu thuế (KCT):</span>
                 <span className="font-mono font-medium">
-                  {formatVnd(invoiceSummary.non_taxable_subtotal_vnd)} đ
+                  {formatVnd(
+                    invoiceSummary.non_taxable_subtotal_vnd ??
+                      invoiceSummary.items
+                        .filter((i) => i.vat_rate === 'KCT')
+                        .reduce((acc, i) => acc + i.amount_before_tax_vnd, 0),
+                  )}{' '}
+                  đ
                 </span>
               </div>
               <div className="flex items-center justify-between border-t border-slate-800 pt-2 text-sm font-bold text-blue-800">
@@ -570,13 +587,13 @@ export function InvoiceBillingTab() {
 
             <div>
               <p className="font-bold uppercase text-slate-900">
-                ĐƠN VỊ CẤP PHÁT (KÝ SỐ HỆ THỐNG)
+                ĐƠN VỊ CẤP PHÁT (BẢNG KÊ NỘI BỘ)
               </p>
-              <p className="mt-0.5 italic text-slate-500">(Chữ ký điện tử hợp lệ)</p>
-              <div className="mx-auto mt-3 max-w-xs rounded-md border border-emerald-400 bg-emerald-50/70 px-3.5 py-2.5 text-left text-[11px] leading-5 text-emerald-800">
-                <p className="font-bold text-emerald-700">✓ Signature Valid</p>
-                <p>Ký bởi: HỆ THỐNG ITASSET &amp; FINOPS DX-OS</p>
-                <p>Ngày ký: {invoiceSummary.signed_at}</p>
+              <p className="mt-0.5 italic text-slate-500">(Chưa thực hiện ký số điện tử CA/Token)</p>
+              <div className="mx-auto mt-3 max-w-xs rounded-md border border-amber-400 bg-amber-50/80 px-3.5 py-2.5 text-left text-[11px] leading-5 text-amber-900">
+                <p className="font-bold text-amber-800">CHƯA KÝ SỐ</p>
+                <p>Đơn vị phát hành: HỆ THỐNG ITASSET &amp; FINOPS DX-OS</p>
+                <p>Ngày lập: {invoiceSummary.signed_at || invoiceSummary.issue_date}</p>
               </div>
             </div>
           </div>

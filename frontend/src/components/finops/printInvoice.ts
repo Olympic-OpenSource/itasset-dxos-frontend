@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { InvoiceSummaryData } from '../../api/types';
+import type { InvoiceSummary } from '../../api/invoices';
 
 function escapeHtml(value: string): string {
   return (value ?? '')
@@ -14,7 +14,21 @@ function formatVnd(amount: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(amount));
 }
 
-export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
+export function buildPrintableInvoiceHtml(invoice: InvoiceSummary): string {
+  const taxableSubtotal =
+    invoice.taxable_subtotal_vnd ??
+    invoice.items
+      .filter((i) => i.vat_rate !== 'KCT')
+      .reduce((acc, i) => acc + i.amount_before_tax_vnd, 0);
+  const nonTaxableSubtotal =
+    invoice.non_taxable_subtotal_vnd ??
+    invoice.items
+      .filter((i) => i.vat_rate === 'KCT')
+      .reduce((acc, i) => acc + i.amount_before_tax_vnd, 0);
+  const paymentMethod =
+    invoice.payment_method || 'Chuyển khoản / Phân bổ ngân sách nội bộ (Chargeback)';
+  const currency = invoice.currency || 'VND';
+  const issueStamp = invoice.signed_at || invoice.issue_date;
   const rowsHtml =
     invoice.items.length === 0
       ? `<tr><td colspan="7" class="empty">Không có phát sinh chi phí tài nguyên trong kỳ đối soát này.</td></tr>`
@@ -154,16 +168,16 @@ export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
     .sig-box {
       margin: 10px auto 0;
       max-width: 260px;
-      border: 1px solid #34d399;
+      border: 1px solid #f59e0b;
       border-radius: 6px;
-      background: #ecfdf5;
+      background: #fffbeb;
       padding: 8px 12px;
       text-align: left;
       font-size: 10.5px;
-      color: #065f46;
+      color: #78350f;
       line-height: 1.5;
     }
-    .sig-valid { font-weight: 700; color: #047857; }
+    .sig-unsigned { font-weight: 700; color: #b45309; }
     .audit-box {
       margin-top: 16px;
       padding: 10px 12px;
@@ -207,8 +221,8 @@ export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
     </div>
 
     <div class="pay-bar">
-      <strong>Hình thức thanh toán:</strong> ${escapeHtml(invoice.payment_method)} &nbsp;|&nbsp;
-      <strong>Đơn vị tiền tệ:</strong> ${escapeHtml(invoice.currency)}
+      <strong>Hình thức thanh toán:</strong> ${escapeHtml(paymentMethod)} &nbsp;|&nbsp;
+      <strong>Đơn vị tiền tệ:</strong> ${escapeHtml(currency)}
     </div>
 
     <table>
@@ -234,7 +248,7 @@ export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
         <div class="totals">
           <div class="totals-row">
             <span>Tổng tiền dịch vụ chịu thuế (10%):</span>
-            <span class="mono">${formatVnd(invoice.taxable_subtotal_vnd)} đ</span>
+            <span class="mono">${formatVnd(taxableSubtotal)} đ</span>
           </div>
           <div class="totals-row">
             <span>Tiền thuế GTGT (10%):</span>
@@ -242,7 +256,7 @@ export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
           </div>
           <div class="totals-row">
             <span>Dịch vụ không chịu thuế (KCT):</span>
-            <span class="mono">${formatVnd(invoice.non_taxable_subtotal_vnd)} đ</span>
+            <span class="mono">${formatVnd(nonTaxableSubtotal)} đ</span>
           </div>
           <div class="totals-grand">
             <span>TỔNG CỘNG TIỀN THANH TOÁN:</span>
@@ -260,12 +274,12 @@ export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
           <p class="sig-lead">${escapeHtml(invoice.lead_name)}</p>
         </div>
         <div>
-          <p class="sig-title">ĐƠN VỊ CẤP PHÁT (KÝ SỐ HỆ THỐNG)</p>
-          <p class="sig-sub">(Chữ ký điện tử hợp lệ)</p>
+          <p class="sig-title">ĐƠN VỊ CẤP PHÁT (BẢNG KÊ NỘI BỘ)</p>
+          <p class="sig-sub">(Chưa thực hiện ký số điện tử CA/Token)</p>
           <div class="sig-box">
-            <div class="sig-valid">✓ Signature Valid</div>
-            <div>Ký bởi: HỆ THỐNG ITASSET &amp; FINOPS DX-OS</div>
-            <div>Ngày ký: ${escapeHtml(invoice.signed_at)}</div>
+            <div class="sig-unsigned">CHƯA KÝ SỐ</div>
+            <div>Đơn vị phát hành: HỆ THỐNG ITASSET &amp; FINOPS DX-OS</div>
+            <div>Ngày lập: ${escapeHtml(issueStamp)}</div>
           </div>
         </div>
       </div>
@@ -281,7 +295,7 @@ export function buildPrintableInvoiceHtml(invoice: InvoiceSummaryData): string {
 </html>`;
 }
 
-export function printInvoiceDocument(invoice: InvoiceSummaryData): void {
+export function printInvoiceDocument(invoice: InvoiceSummary): void {
   const html = buildPrintableInvoiceHtml(invoice);
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';

@@ -8,6 +8,8 @@ export interface InvoiceFilterPayload {
   billing_period: string;
   department_id?: string | null;
   seller_tax_code?: string;
+  seller_name?: string;
+  seller_address?: string;
   buyer_tax_code?: string;
   buyer_name?: string;
   buyer_address?: string;
@@ -43,8 +45,12 @@ export interface InvoiceSummary {
   invoice_number: string;
   lookup_code: string;
   issue_date: string;
+  issue_date_iso?: string;
+  signed_at?: string;
   billing_period: string;
   billing_period_label: string;
+  payment_method?: string;
+  currency?: string;
   exchange_rate_vnd: number;
   department_id?: string | null;
   department_code: string;
@@ -53,6 +59,8 @@ export interface InvoiceSummary {
   seller_info: InvoicePartyInfo;
   buyer_info: InvoicePartyInfo;
   items: InvoiceLineItem[];
+  taxable_subtotal_vnd?: number;
+  non_taxable_subtotal_vnd?: number;
   total_before_tax_vnd: number;
   total_vat_vnd: number;
   total_payment_vnd: number;
@@ -168,10 +176,14 @@ function isViolation(value: unknown): value is PokaYokeViolation {
 export function extractPokaYokeFailure(error: unknown): PokaYokeFailure | null {
   if (!error || typeof error !== 'object') return null;
   const apiError = error as Partial<ApiError>;
-  if (apiError.status !== 422 || !apiError.payload || typeof apiError.payload !== 'object') {
+  if (apiError.status !== 422) {
     return null;
   }
-  const detail = (apiError.payload as { detail?: unknown }).detail;
+  const detailFromPayload =
+    apiError.payload && typeof apiError.payload === 'object'
+      ? (apiError.payload as { detail?: unknown }).detail
+      : undefined;
+  const detail = detailFromPayload ?? apiError.rawDetail;
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
   const d = detail as { code?: unknown; message?: unknown; violations?: unknown };
   if (d.code !== 'POKA_YOKE_FAILED' || !Array.isArray(d.violations)) return null;

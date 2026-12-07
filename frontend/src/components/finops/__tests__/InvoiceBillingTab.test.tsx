@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import * as invoiceApi from '../../../api/invoiceCompliance';
-import type { ApiError, InvoiceSummaryData } from '../../../api/types';
+import * as invoiceApi from '../../../api/invoices';
+import type { InvoiceSummary } from '../../../api/invoices';
+import type { ApiError } from '../../../api/types';
 import { InvoiceBillingTab } from '../InvoiceBillingTab';
 import * as printInvoiceModule from '../printInvoice';
 
-vi.mock('../../../api/invoiceCompliance', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../api/invoiceCompliance')>();
+vi.mock('../../../api/invoices', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../api/invoices')>();
   return {
     ...actual,
     fetchInvoiceDepartments: vi.fn(),
-    validateInvoiceCompliance: vi.fn(),
+    validateInvoice: vi.fn(),
     exportInvoiceXml: vi.fn(),
     generateInvoicePdf: vi.fn(),
   };
 });
 
-const SAMPLE_INVOICE: InvoiceSummaryData = {
+const SAMPLE_INVOICE: InvoiceSummary = {
   invoice_template_code: '1/001',
   invoice_series: 'C26TDA',
   invoice_number: '0000001',
@@ -84,6 +85,7 @@ const SAMPLE_INVOICE: InvoiceSummaryData = {
   amount_in_words_vi: 'Ba triệu chín trăm lẻ một nghìn ba trăm tám mươi tám đồng chẵn.',
   audit_hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
   poka_yoke_status: 'POKA_YOKE_VERIFIED',
+  signature_status: 'UNSIGNED',
 };
 
 describe('InvoiceBillingTab & PokaYokeAlertModal (P2-07 & P2-08)', () => {
@@ -92,8 +94,7 @@ describe('InvoiceBillingTab & PokaYokeAlertModal (P2-07 & P2-08)', () => {
     vi.mocked(invoiceApi.fetchInvoiceDepartments).mockResolvedValue([
       {
         id: '22222222-2222-2222-2222-222222222222',
-        code: 'DEPT-ENG-01',
-        name: 'Trung tâm R&D - Dự án AI Platform',
+        label: 'DEPT-ENG-01 — Trung tâm R&D - Dự án AI Platform',
       },
     ]);
   });
@@ -111,28 +112,30 @@ describe('InvoiceBillingTab & PokaYokeAlertModal (P2-07 & P2-08)', () => {
       code: 'VALIDATION_ERROR',
       status: 422,
       message: 'Chứng từ vi phạm quy tắc kiểm soát Poka-yoke',
-      rawDetail: {
-        code: 'POKA_YOKE_FAILED',
-        message: 'Chứng từ vi phạm quy tắc kiểm soát Poka-yoke',
-        violations: [
-          {
-            code: 'INVALID_TAX_CODE',
-            severity: 'ERROR',
-            field_or_asset: 'buyer_tax_code',
-            message: 'Mã số thuế bên mua 123456789 không hợp lệ.',
-            remediation: 'Nhập đúng MST 10 hoặc 13 số.',
-          },
-          {
-            code: 'ORPHANED_ASSET_DETECTED',
-            severity: 'ERROR',
-            field_or_asset: 'ENG-VM-09',
-            message: 'Tài sản ENG-VM-09 đang ở trạng thái ORPHANED.',
-            remediation: 'Thu hồi hoặc bàn giao chủ sở hữu mới.',
-          },
-        ],
+      payload: {
+        detail: {
+          code: 'POKA_YOKE_FAILED',
+          message: 'Chứng từ vi phạm quy tắc kiểm soát Poka-yoke',
+          violations: [
+            {
+              code: 'INVALID_TAX_CODE',
+              severity: 'ERROR',
+              field_or_asset: 'buyer_tax_code',
+              message: 'Mã số thuế bên mua 123456789 không hợp lệ.',
+              remediation: 'Nhập đúng MST 10 hoặc 13 số.',
+            },
+            {
+              code: 'ORPHANED_ASSET_DETECTED',
+              severity: 'ERROR',
+              field_or_asset: 'ENG-VM-09',
+              message: 'Tài sản ENG-VM-09 đang ở trạng thái ORPHANED.',
+              remediation: 'Thu hồi hoặc bàn giao chủ sở hữu mới.',
+            },
+          ],
+        },
       },
     };
-    vi.mocked(invoiceApi.validateInvoiceCompliance).mockRejectedValueOnce(error422);
+    vi.mocked(invoiceApi.validateInvoice).mockRejectedValueOnce(error422);
 
     render(<InvoiceBillingTab />);
     fireEvent.click(screen.getByRole('button', { name: /Kiểm tra Poka-yoke/i }));
@@ -148,7 +151,7 @@ describe('InvoiceBillingTab & PokaYokeAlertModal (P2-07 & P2-08)', () => {
 
   it('renders approved QD 1450 invoice preview, unlocks Print/PDF, and handles MinIO PDF generation', async () => {
     const printSpy = vi.spyOn(printInvoiceModule, 'printInvoiceDocument').mockImplementation(() => {});
-    vi.mocked(invoiceApi.validateInvoiceCompliance).mockResolvedValueOnce(SAMPLE_INVOICE);
+    vi.mocked(invoiceApi.validateInvoice).mockResolvedValueOnce(SAMPLE_INVOICE);
     vi.mocked(invoiceApi.generateInvoicePdf).mockResolvedValueOnce({
       invoice_number: '0000001',
       lookup_code: 'DXOS-202612-8F9A2C1B',
@@ -171,7 +174,8 @@ describe('InvoiceBillingTab & PokaYokeAlertModal (P2-07 & P2-08)', () => {
       screen.getByText('Ba triệu chín trăm lẻ một nghìn ba trăm tám mươi tám đồng chẵn.'),
     ).toBeInTheDocument();
     expect(screen.getByText('KCT*')).toBeInTheDocument();
-    expect(screen.getByText('✓ Signature Valid')).toBeInTheDocument();
+    expect(screen.getByText('CHƯA KÝ SỐ')).toBeInTheDocument();
+    expect(screen.queryByText('✓ Signature Valid')).not.toBeInTheDocument();
     expect(screen.getByText(new RegExp(SAMPLE_INVOICE.audit_hash))).toBeInTheDocument();
 
     const printBtn = screen.getByRole('button', { name: /In hóa đơn/i });
@@ -183,7 +187,8 @@ describe('InvoiceBillingTab & PokaYokeAlertModal (P2-07 & P2-08)', () => {
     expect(printSpy).toHaveBeenCalledWith(SAMPLE_INVOICE);
     const printableHtml = printInvoiceModule.buildPrintableInvoiceHtml(SAMPLE_INVOICE);
     expect(printableHtml).toContain('TỔNG CỘNG TIỀN THANH TOÁN:');
-    expect(printableHtml).toContain('✓ Signature Valid');
+    expect(printableHtml).toContain('CHƯA KÝ SỐ');
+    expect(printableHtml).not.toContain('✓ Signature Valid');
     expect(printableHtml).toContain(SAMPLE_INVOICE.audit_hash);
     expect(printableHtml).not.toContain('FinOps AI Center');
     printSpy.mockRestore();
