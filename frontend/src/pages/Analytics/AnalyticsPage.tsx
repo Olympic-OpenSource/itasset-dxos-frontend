@@ -24,6 +24,7 @@ import type {
   FinOpsStatusResponse,
 } from '../../api/types';
 import { EmbedToolbar } from '../../components/analytics/EmbedToolbar';
+import { buildMockMetabasePreviewDoc } from '../../components/analytics/mockDashboardPreview';
 import { PageHeader } from '../../components/common/PageHeader';
 import { envConfig, sanitizeHttpUrl } from '../../config/env';
 import {
@@ -66,6 +67,14 @@ export function AnalyticsPage() {
   const resolvedEmbedUrl = sanitizeHttpUrl(embedResolved?.iframeUrl ?? '');
   const safeMetabaseEmbedUrl = resolvedEmbedUrl || configuredEmbedUrl;
   const safeMetabaseOpenUrl = safeMetabaseEmbedUrl || sanitizeHttpUrl(envConfig.metabaseBaseUrl);
+  const isMockIframePreview = embedResolved?.source === 'mock' && !configuredEmbedUrl;
+  const mockPreviewSrcDoc = useMemo(
+    () =>
+      isMockIframePreview
+        ? buildMockMetabasePreviewDoc(safeMetabaseEmbedUrl, embedResolved?.expiresInSeconds ?? null)
+        : undefined,
+    [isMockIframePreview, safeMetabaseEmbedUrl, embedResolved?.expiresInSeconds],
+  );
 
   const [iframeLoading, setIframeLoading] = useState(Boolean(configuredEmbedUrl));
   const [iframeError, setIframeError] = useState(false);
@@ -746,7 +755,8 @@ export function AnalyticsPage() {
                   )}
                   <iframe
                     key={reloadKey}
-                    src={safeMetabaseEmbedUrl}
+                    src={isMockIframePreview ? undefined : safeMetabaseEmbedUrl}
+                    srcDoc={mockPreviewSrcDoc}
                     title="ITAsset & FinOps — Cost Analytics"
                     allow="fullscreen"
                     className={`w-full border-0 ${

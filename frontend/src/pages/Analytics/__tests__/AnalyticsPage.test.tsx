@@ -360,7 +360,7 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
       iframeUrl: 'http://localhost:3002/embed/dashboard/recovered-jwt',
       expiresInSeconds: 600,
       dashboardId: 1,
-      source: 'mock',
+      source: 'backend',
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Thử kết nối lại/i }));
@@ -386,6 +386,10 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     render(<AnalyticsPage />);
 
     const container = await screen.findByTestId('metabase-embed-container');
+    const mockIframe = screen.getByTitle('ITAsset & FinOps — Cost Analytics');
+    expect(mockIframe).toHaveAttribute('srcdoc');
+    expect(mockIframe).not.toHaveAttribute('src');
+
     const requestFsMock = vi.fn().mockResolvedValue(undefined);
     container.requestFullscreen = requestFsMock;
 
