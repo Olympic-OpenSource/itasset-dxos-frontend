@@ -22,10 +22,16 @@ function unwrapListResponse<T>(data: T[] | { items?: T[]; data?: T[] }): T[] {
   return [];
 }
 
-export async function fetchMyAssets(): Promise<AssetItem[]> {
-  const response = await apiClient.get<AssetItem[] | { items?: AssetItem[]; data?: AssetItem[] }>(
-    API_ENDPOINTS.ASSETS,
-  );
+export async function fetchMyAssets(options?: { mine?: boolean }): Promise<AssetItem[]> {
+  const response =
+    options?.mine === true
+      ? await apiClient.get<AssetItem[] | { items?: AssetItem[]; data?: AssetItem[] }>(
+          API_ENDPOINTS.ASSETS,
+          { params: { mine: true } },
+        )
+      : await apiClient.get<AssetItem[] | { items?: AssetItem[]; data?: AssetItem[] }>(
+          API_ENDPOINTS.ASSETS,
+        );
   return unwrapListResponse(response.data);
 }
 
