@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as analyticsApi from '../../../api/analytics';
 import type { ApiError } from '../../../api/types';
 import { envConfig, sanitizeHttpUrl } from '../../../config/env';
+import * as analyticsService from '../../../services/analyticsService';
 import { AnalyticsPage } from '../AnalyticsPage';
 
 vi.mock('../../../api/analytics', () => ({
   fetchAnalyticsAssets: vi.fn(),
   fetchAnalyticsUsers: vi.fn(),
   fetchAnalyticsFinOpsRecommendations: vi.fn(),
+  fetchMetabaseEmbedUrl: vi.fn(),
+}));
+
+vi.mock('../../../services/analyticsService', () => ({
+  fetchEmbeddedAnalyticsUrl: vi.fn(),
 }));
 
 describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
@@ -17,6 +23,8 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     vi.clearAllMocks();
     envConfig.metabaseBaseUrl = 'http://localhost:3002';
     envConfig.metabaseDashboardUrl = '';
+    envConfig.analyticsEmbedMock = false;
+    vi.mocked(analyticsService.fetchEmbeddedAnalyticsUrl).mockResolvedValue(null);
   });
 
   it('renders department costs by currency, shadow IT breakdown, and unconfirmed actual savings honestly', async () => {
@@ -208,7 +216,7 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
       items: [],
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Làm mới/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
     expect(await screen.findByText(/Đang tải bảng điều khiển Metabase/i)).toBeInTheDocument();
   });
 
@@ -280,5 +288,121 @@ describe('AnalyticsPage (Day 3 Metabase & Cost Analytics)', () => {
     expect(screen.getAllByText('500,000.00 VND').length).toBeGreaterThan(0);
     expect(screen.getByText(/Đang hiển thị 8 \/ 9 tài sản bất thường/i)).toBeInTheDocument();
     expect(screen.getByText(/\$10\.00 USD \(1 đã thu hồi\)/i)).toBeInTheDocument();
+  });
+
+  it('loads signed Metabase embed URL dynamically from analyticsService and refreshes via EmbedToolbar', async () => {
+    vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
+      online: true,
+      total_savings_usd: 0,
+      items: [],
+    });
+    vi.mocked(analyticsService.fetchEmbeddedAnalyticsUrl).mockResolvedValueOnce({
+      iframeUrl: 'http://localhost:3002/embed/dashboard/backend-signed-jwt#bordered=false&titled=true',
+      expiresInSeconds: 600,
+      dashboardId: 1,
+      source: 'backend',
+    });
+
+    render(<AnalyticsPage />);
+
+    const iframe = await screen.findByTitle('ITAsset & FinOps — Cost Analytics');
+    expect(iframe).toHaveAttribute(
+      'src',
+      'http://localhost:3002/embed/dashboard/backend-signed-jwt#bordered=false&titled=true',
+    );
+    expect(iframe).toHaveClass('min-h-[750px]');
+    expect(screen.getByText(/Tự gia hạn token sau 10:00|Tự gia hạn token sau 09:59/i)).toBeInTheDocument();
+
+    fireEvent.load(iframe);
+    expect(screen.queryByText(/Đang tải bảng điều khiển Metabase/i)).not.toBeInTheDocument();
+
+    // Refresh via EmbedToolbar button without refreshing page KPI endpoints
+    vi.mocked(analyticsService.fetchEmbeddedAnalyticsUrl).mockResolvedValueOnce({
+      iframeUrl: 'http://localhost:3002/embed/dashboard/refreshed-jwt#bordered=false&titled=true',
+      expiresInSeconds: 600,
+      dashboardId: 1,
+      source: 'backend',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Làm mới dữ liệu/i }));
+    await waitFor(() => {
+      expect(screen.getByTitle('ITAsset & FinOps — Cost Analytics')).toHaveAttribute(
+        'src',
+        'http://localhost:3002/embed/dashboard/refreshed-jwt#bordered=false&titled=true',
+      );
+    });
+    expect(analyticsApi.fetchAnalyticsAssets).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles 401/500 errors when fetching embed URL and retries cleanly', async () => {
+    vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
+      online: true,
+      total_savings_usd: 0,
+      items: [],
+    });
+    const authErr: ApiError = {
+      code: 'UNAUTHENTICATED',
+      status: 401,
+      message: 'Phiên đăng nhập hết hạn.',
+    };
+    vi.mocked(analyticsService.fetchEmbeddedAnalyticsUrl).mockRejectedValueOnce(authErr);
+
+    render(<AnalyticsPage />);
+
+    expect(await screen.findByText(/Phiên xác thực đã hết hạn \(HTTP 401\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Phiên đăng nhập hết hạn.')).toBeInTheDocument();
+
+    vi.mocked(analyticsService.fetchEmbeddedAnalyticsUrl).mockResolvedValueOnce({
+      iframeUrl: 'http://localhost:3002/embed/dashboard/recovered-jwt',
+      expiresInSeconds: 600,
+      dashboardId: 1,
+      source: 'backend',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Thử kết nối lại/i }));
+    const iframe = await screen.findByTitle('ITAsset & FinOps — Cost Analytics');
+    expect(iframe).toHaveAttribute('src', 'http://localhost:3002/embed/dashboard/recovered-jwt');
+  });
+
+  it('toggles fullscreen and resets cleanly when fullscreenchange fires on ESC', async () => {
+    vi.mocked(analyticsApi.fetchAnalyticsAssets).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsUsers).mockResolvedValueOnce([]);
+    vi.mocked(analyticsApi.fetchAnalyticsFinOpsRecommendations).mockResolvedValueOnce({
+      online: true,
+      total_savings_usd: 0,
+      items: [],
+    });
+    vi.mocked(analyticsService.fetchEmbeddedAnalyticsUrl).mockResolvedValueOnce({
+      iframeUrl: 'http://localhost:3002/embed/dashboard/mock-signed-jwt',
+      expiresInSeconds: 600,
+      dashboardId: 1,
+      source: 'mock',
+    });
+
+    render(<AnalyticsPage />);
+
+    const container = await screen.findByTestId('metabase-embed-container');
+    const mockIframe = screen.getByTitle('ITAsset & FinOps — Cost Analytics');
+    expect(mockIframe).toHaveAttribute('srcdoc');
+    expect(mockIframe).not.toHaveAttribute('src');
+
+    const requestFsMock = vi.fn().mockResolvedValue(undefined);
+    container.requestFullscreen = requestFsMock;
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở toàn màn hình/i }));
+    await waitFor(() => {
+      expect(requestFsMock).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByRole('button', { name: /Thoát toàn màn hình/i })).toBeInTheDocument();
+
+    // Simulate user pressing ESC -> browser clears document.fullscreenElement and emits fullscreenchange
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    expect(await screen.findByRole('button', { name: /Mở toàn màn hình/i })).toBeInTheDocument();
   });
 });

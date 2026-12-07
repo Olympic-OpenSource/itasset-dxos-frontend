@@ -325,6 +325,18 @@ export interface ChatbotAskResponse {
   redactions_applied: number;
 }
 
+export interface MetabaseEmbedResponse {
+  embed_url: string;
+  expires_at: string;
+  dashboard_id: number;
+}
+
+export interface EmbeddedAnalyticsUrlResponse {
+  iframe_url: string;
+  expires_in: number;
+  dashboard_id: number | string;
+}
+
 export interface InvoiceFilterPayload {
   billing_period: string;
   department_id?: string | null;

@@ -7,6 +7,7 @@ export interface EnvConfig {
   apiBaseUrl: string;
   metabaseBaseUrl: string;
   metabaseDashboardUrl: string;
+  analyticsEmbedMock: boolean;
 }
 
 function readOptionalEnv(key: keyof ImportMetaEnv): string {
@@ -15,6 +16,10 @@ function readOptionalEnv(key: keyof ImportMetaEnv): string {
     return '';
   }
   return value.trim().replace(/\/+$/, '');
+}
+
+function readBooleanEnv(key: keyof ImportMetaEnv): boolean {
+  return readOptionalEnv(key).toLowerCase() === 'true';
 }
 
 export function sanitizeHttpUrl(rawUrl: string): string {
@@ -38,6 +43,7 @@ export const envConfig: EnvConfig = {
   apiBaseUrl: readOptionalEnv('VITE_API_BASE_URL'),
   metabaseBaseUrl: sanitizeHttpUrl(readOptionalEnv('VITE_METABASE_BASE_URL')),
   metabaseDashboardUrl: sanitizeHttpUrl(readOptionalEnv('VITE_METABASE_DASHBOARD_URL')),
+  analyticsEmbedMock: readBooleanEnv('VITE_ANALYTICS_EMBED_MOCK'),
 };
 
 export function getMissingEnvKeys(): string[] {

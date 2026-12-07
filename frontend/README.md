@@ -93,7 +93,15 @@ VITE_KEYCLOAK_URL=http://localhost:8080
 VITE_KEYCLOAK_REALM=itasset-core
 VITE_KEYCLOAK_CLIENT_ID=frontend-web
 VITE_API_BASE_URL=http://localhost:9080/api/v1
+VITE_METABASE_BASE_URL=http://localhost:3002
+VITE_METABASE_DASHBOARD_URL=
+VITE_ANALYTICS_EMBED_MOCK=false
 ```
+
+### Nhúng trực tiếp Metabase BI (`/analytics`, v1.1)
+- **Giao ước API Contract:** `GET /api/v1/analytics/embedded-url` (truyền `Authorization: Bearer <token>`) trả về `{ iframe_url, expires_in, dashboard_id }`; dịch vụ trong `src/services/analyticsService.ts` tự tương thích lùi với `/api/v1/analytics/metabase/embed` nếu Backend chưa nâng cấp.
+- **Chế độ Mock song song:** đặt `VITE_ANALYTICS_EMBED_MOCK=true` hoặc khai báo URL fallback `VITE_METABASE_DASHBOARD_URL` trong `frontend/.env` để phát triển và kiểm thử giao diện `/analytics` (Iframe `>= 750px`, Skeleton Loading, nút `Làm mới dữ liệu`, `Mở toàn màn hình`, bộ đếm tự gia hạn token trước khi hết hạn `10` phút) mà không phụ thuộc Backend ký JWT.
+- **Chế độ tích hợp:** giữ `VITE_ANALYTICS_EMBED_MOCK=false` và để trống `VITE_METABASE_DASHBOARD_URL` để dùng URL nhúng do Backend cấp. `dashboard_id` có thể là số hoặc mã thực thể dạng chuỗi. Backend cấu hình `METABASE_EMBEDDING_SECRET` theo [hướng dẫn Signed Embedding](https://github.com/Olympic-OpenSource/itasset-dxos-backend/blob/dev/docs/METABASE_SIGNED_EMBEDDING_SETUP.md).
 
 ---
 

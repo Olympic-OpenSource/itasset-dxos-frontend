@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
-import type { AnalyticsAssetItem, AnalyticsUserItem, FinOpsStatusResponse } from './types';
+import type {
+  AnalyticsAssetItem,
+  AnalyticsUserItem,
+  FinOpsStatusResponse,
+  MetabaseEmbedResponse,
+} from './types';
 
 function unwrapListResponse<T>(data: T[] | { items?: T[]; data?: T[] } | null | undefined): T[] {
   if (Array.isArray(data)) return data;
@@ -27,6 +32,14 @@ export async function fetchAnalyticsUsers(): Promise<AnalyticsUserItem[]> {
 export async function fetchAnalyticsFinOpsRecommendations(): Promise<FinOpsStatusResponse> {
   const response = await apiClient.get<FinOpsStatusResponse>(
     API_ENDPOINTS.FINOPS_RECOMMENDATIONS,
+  );
+  return response.data;
+}
+
+export async function fetchMetabaseEmbedUrl(dashboardId?: number): Promise<MetabaseEmbedResponse> {
+  const response = await apiClient.get<MetabaseEmbedResponse>(
+    API_ENDPOINTS.ANALYTICS_METABASE_EMBED,
+    dashboardId ? { params: { dashboard_id: dashboardId } } : undefined,
   );
   return response.data;
 }
