@@ -15,7 +15,7 @@ interface FastApiValidationItem {
 }
 
 export interface BackendErrorPayload {
-  detail?: string | FastApiValidationItem[] | { message?: string; code?: string };
+  detail?: string | FastApiValidationItem[] | Record<string, unknown>;
   message?: string;
   reason?: string;
 }
@@ -91,14 +91,11 @@ function extractValidationDetails(data?: BackendErrorPayload): string[] {
     return [data.detail.trim()];
   }
 
-  if (
-    data.detail &&
-    !Array.isArray(data.detail) &&
-    typeof data.detail === 'object' &&
-    typeof data.detail.message === 'string' &&
-    data.detail.message.trim().length > 0
-  ) {
-    return [data.detail.message.trim()];
+  if (data.detail && typeof data.detail === 'object' && !Array.isArray(data.detail)) {
+    const detailMessage = data.detail.message;
+    if (typeof detailMessage === 'string' && detailMessage.trim().length > 0) {
+      return [detailMessage.trim()];
+    }
   }
 
   if (Array.isArray(data.detail)) {
@@ -165,6 +162,12 @@ export function normalizeApiError(error: AxiosError<BackendErrorPayload>): ApiEr
   }
 
   if (status === 422) {
+    const rawDetail =
+      data && typeof data === 'object' && 'detail' in data
+        ? data.detail
+        : data instanceof Blob
+          ? data
+          : undefined;
     return {
       code: 'VALIDATION_ERROR',
       status,
@@ -173,6 +176,7 @@ export function normalizeApiError(error: AxiosError<BackendErrorPayload>): ApiEr
           ? details.join(' | ')
           : 'Yêu cầu vi phạm ràng buộc kiểm tra (HTTP 422).',
       details,
+      rawDetail,
       payload: data,
     };
   }

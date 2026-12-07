@@ -1,74 +1,72 @@
 // SPDX-License-Identifier: Apache-2.0
-import { FileCode2, FileText, Loader2, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Printer,
+  ShieldCheck,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  errorMessage,
+  extractPokaYokeFailure,
+  fetchInvoiceDepartments,
+  generateInvoicePdf,
   type GeneratePdfResult,
   type InvoiceDepartmentOption,
   type InvoiceFilterPayload,
   type InvoiceSummary,
-  type PokaYokeFailure,
-  errorMessage,
-  exportInvoiceXml,
-  extractPokaYokeFailure,
-  fetchInvoiceDepartments,
-  generateInvoicePdf,
+  type PokaYokeViolation,
   validateInvoice,
 } from '../../api/invoices';
 import { PokaYokeAlertModal } from './PokaYokeAlertModal';
+import { printInvoiceDocument } from './printInvoice';
 
-type BusyAction = 'validate' | 'xml' | 'pdf' | null;
-
-const vnd = new Intl.NumberFormat('vi-VN');
-
-function currentBillingPeriod(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+function getCurrentYearMonth(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+function formatVnd(amount: number): string {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(amount));
 }
-
-const inputClass =
-  'w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none';
-const secondaryButton =
-  'inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] disabled:cursor-not-allowed disabled:opacity-50';
-const primaryButton =
-  'inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50';
 
 export function InvoiceBillingTab() {
-  const [billingPeriod, setBillingPeriod] = useState(() => currentBillingPeriod());
-  const [departmentId, setDepartmentId] = useState('');
-  const [sellerTaxCode, setSellerTaxCode] = useState('0100109106');
-  const [buyerTaxCode, setBuyerTaxCode] = useState('0100109106-001');
-  const [exchangeRate, setExchangeRate] = useState('25000');
-
   const [departments, setDepartments] = useState<InvoiceDepartmentOption[]>([]);
-  const [departmentsError, setDepartmentsError] = useState<string | null>(null);
+  const [billingPeriod, setBillingPeriod] = useState<string>(getCurrentYearMonth);
+  const [departmentId, setDepartmentId] = useState<string>('');
+  const [sellerName, setSellerName] = useState('HỆ THỐNG QUẢN TRỊ TÀI SẢN & FINOPS DX-OS');
+  const [sellerTaxCode, setSellerTaxCode] = useState('0100109106');
+  const [sellerAddress, setSellerAddress] = useState('Khu Công nghệ cao Hòa Lạc, Hà Nội');
+  const [buyerName, setBuyerName] = useState('Trung tâm R&D - Dự án AI Platform');
+  const [buyerTaxCode, setBuyerTaxCode] = useState('0100109106-001');
+  const [buyerAddress, setBuyerAddress] = useState('Tầng 8, Tòa nhà Công nghệ FITHOU, Hà Nội');
 
-  const [preview, setPreview] = useState<InvoiceSummary | null>(null);
-  const [verifiedKey, setVerifiedKey] = useState<string | null>(null);
-  const [busy, setBusy] = useState<BusyAction>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [failure, setFailure] = useState<PokaYokeFailure | null>(null);
+  const [isVerified, setIsVerified] = useState(false);
+  const [invoiceSummary, setInvoiceSummary] = useState<InvoiceSummary | null>(null);
+  const [violations, setViolations] = useState<PokaYokeViolation[]>([]);
+  const [isAlertOpen, setIsAlertOpen] = useState(false);
+
+  const [isValidating, setIsValidating] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [generalError, setGeneralError] = useState<string | null>(null);
   const [pdfResult, setPdfResult] = useState<GeneratePdfResult | null>(null);
-  const [xmlNotice, setXmlNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetchInvoiceDepartments()
-      .then((items) => {
-        if (!cancelled) setDepartments(items);
-      })
-      .catch((err: unknown) => {
+    void fetchInvoiceDepartments()
+      .then((list) => {
         if (!cancelled) {
-          setDepartmentsError(errorMessage(err, 'Không tải được danh sách phòng ban.'));
+          setDepartments(list);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDepartments([]);
         }
       });
     return () => {
@@ -76,113 +74,140 @@ export function InvoiceBillingTab() {
     };
   }, []);
 
-  const payload = useMemo<InvoiceFilterPayload>(() => {
-    const rate = Number(exchangeRate);
-    return {
-      billing_period: billingPeriod,
-      department_id: departmentId || null,
-      seller_tax_code: sellerTaxCode.trim(),
-      buyer_tax_code: buyerTaxCode.trim(),
-      exchange_rate_vnd: Number.isFinite(rate) && rate > 0 ? rate : 25000,
-    };
-  }, [billingPeriod, departmentId, sellerTaxCode, buyerTaxCode, exchangeRate]);
-
-  const payloadKey = useMemo(() => JSON.stringify(payload), [payload]);
-  // Export stays locked until Poka-yoke passed for exactly the current filters.
-  const exportUnlocked = preview !== null && verifiedKey === payloadKey;
-  const periodValid = /^\d{4}-(0[1-9]|1[0-2])$/.test(billingPeriod);
-
-  const handleFailure = useCallback((err: unknown, fallback: string) => {
-    const pokaYoke = extractPokaYokeFailure(err);
-    if (pokaYoke) {
-      setFailure(pokaYoke);
-      setVerifiedKey(null);
-      setPreview(null);
-      return;
-    }
-    setError(errorMessage(err, fallback));
-  }, []);
-
-  const resetMessages = () => {
-    setError(null);
-    setXmlNotice(null);
+  const invalidateVerification = () => {
+    setIsVerified(false);
+    setPdfResult(null);
+    setGeneralError(null);
   };
+
+  const buildPayload = (): InvoiceFilterPayload => ({
+    billing_period: billingPeriod,
+    department_id: departmentId || null,
+    seller_tax_code: sellerTaxCode.trim(),
+    seller_name: sellerName.trim(),
+    seller_address: sellerAddress.trim(),
+    buyer_tax_code: buyerTaxCode.trim(),
+    buyer_name: buyerName.trim(),
+    buyer_address: buyerAddress.trim(),
+    exchange_rate_vnd: 25000,
+  });
 
   const handleValidate = async () => {
-    resetMessages();
+    setIsValidating(true);
+    setGeneralError(null);
     setPdfResult(null);
-    setBusy('validate');
     try {
-      const summary = await validateInvoice(payload);
-      setPreview(summary);
-      setVerifiedKey(payloadKey);
-    } catch (err) {
-      setPreview(null);
-      setVerifiedKey(null);
-      handleFailure(err, 'Không kiểm tra được dữ liệu hóa đơn.');
+      const data = await validateInvoice(buildPayload());
+      setInvoiceSummary(data);
+      setIsVerified(true);
+      setViolations([]);
+      setIsAlertOpen(false);
+    } catch (err: unknown) {
+      setIsVerified(false);
+      const failure = extractPokaYokeFailure(err);
+      if (failure && failure.violations.length > 0) {
+        setViolations(failure.violations);
+        setIsAlertOpen(true);
+      } else {
+        setGeneralError(
+          errorMessage(err, 'Không thể kiểm tra dữ liệu hóa đơn FinOps. Vui lòng thử lại.'),
+        );
+      }
     } finally {
-      setBusy(null);
+      setIsValidating(false);
     }
   };
 
-  const handleExportXml = async () => {
-    if (!exportUnlocked) return;
-    resetMessages();
-    setBusy('xml');
-    try {
-      const file = await exportInvoiceXml(payload);
-      downloadBlob(file.blob, file.filename);
-      setXmlNotice(`Đã tải ${file.filename}.`);
-    } catch (err) {
-      handleFailure(err, 'Không xuất được XML.');
-    } finally {
-      setBusy(null);
-    }
+  const handlePrintInvoice = () => {
+    if (!isVerified || !invoiceSummary) return;
+    printInvoiceDocument(invoiceSummary);
   };
 
-  const handleExportPdf = async () => {
-    if (!exportUnlocked) return;
-    resetMessages();
-    setBusy('pdf');
+  const handleGeneratePdf = async () => {
+    if (!isVerified || !invoiceSummary) return;
+    setIsGeneratingPdf(true);
+    setGeneralError(null);
     try {
-      const result = await generateInvoicePdf(payload);
+      const result = await generateInvoicePdf(buildPayload());
       setPdfResult(result);
-      window.open(result.download_url, '_blank', 'noopener,noreferrer');
-    } catch (err) {
-      handleFailure(err, 'Không xuất được PDF.');
+    } catch (err: unknown) {
+      const failure = extractPokaYokeFailure(err);
+      if (failure && failure.violations.length > 0) {
+        setIsVerified(false);
+        setViolations(failure.violations);
+        setIsAlertOpen(true);
+      } else {
+        setGeneralError(errorMessage(err, 'Không thể kết xuất PDF lên MinIO.'));
+      }
     } finally {
-      setBusy(null);
+      setIsGeneratingPdf(false);
     }
   };
 
   return (
-    <div className="space-y-5">
-      <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
-        <h2 className="text-sm font-semibold text-[var(--color-text)]">Bộ lọc kỳ đối soát</h2>
-        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-          Chi phí lấy từ <code>assets.monthly_cost</code> của tài sản đang hoạt động (cùng nguồn với
-          biểu đồ chi phí Metabase); kỳ tính cước là nhãn trên chứng từ.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <label className="text-xs font-medium text-[var(--color-text-secondary)]">
-            Kỳ (tháng/năm)
+    <div className="space-y-6">
+      {/* Control Panel */}
+      <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xs print:hidden">
+        <div className="flex flex-col gap-3 border-b border-[var(--color-border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--color-text)]">
+              Đối soát &amp; Xuất Hóa đơn FinOps chuẩn QĐ 1450/QĐ-TCT
+            </h2>
+            <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
+              Kiểm duyệt rào chắn Poka-yoke trước khi in hóa đơn và lưu trữ PDF bất biến trên MinIO.
+            </p>
+          </div>
+          {isVerified ? (
+            <span
+              data-testid="poka-yoke-verified-badge"
+              className="inline-flex items-center gap-1.5 self-start rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              POKA_YOKE_VERIFIED
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
+              Chưa kiểm duyệt Poka-yoke
+            </span>
+          )}
+        </div>
+
+        {/* Filter & Party Form */}
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              Kỳ tính cước (Tháng/Năm)
+            </span>
             <input
               type="month"
-              aria-label="Kỳ tính cước"
               value={billingPeriod}
-              onChange={(e) => setBillingPeriod(e.target.value)}
-              className={`mt-1 ${inputClass}`}
+              onChange={(e) => {
+                setBillingPeriod(e.target.value);
+                invalidateVerification();
+              }}
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
           </label>
-          <label className="text-xs font-medium text-[var(--color-text-secondary)]">
-            Phòng ban
+
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              Phòng ban (Cost Center)
+            </span>
             <select
-              aria-label="Phòng ban"
               value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
-              className={`mt-1 ${inputClass}`}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setDepartmentId(nextId);
+                const selected = departments.find((d) => d.id === nextId);
+                if (selected) {
+                  const parts = selected.label.split(' — ');
+                  setBuyerName(parts[1] ?? selected.label);
+                }
+                invalidateVerification();
+              }}
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             >
-              <option value="">Toàn hệ thống</option>
+              <option value="">Tất cả phòng ban</option>
               {departments.map((dept) => (
                 <option key={dept.id} value={dept.id}>
                   {dept.label}
@@ -190,200 +215,410 @@ export function InvoiceBillingTab() {
               ))}
             </select>
           </label>
-          <label className="text-xs font-medium text-[var(--color-text-secondary)]">
-            MST bên bán
+
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              MST Bên bán
+            </span>
             <input
-              aria-label="MST bên bán"
+              type="text"
               value={sellerTaxCode}
-              onChange={(e) => setSellerTaxCode(e.target.value)}
-              className={`mt-1 font-mono ${inputClass}`}
+              onChange={(e) => {
+                setSellerTaxCode(e.target.value);
+                invalidateVerification();
+              }}
+              placeholder="0100109106"
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 font-mono text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
           </label>
-          <label className="text-xs font-medium text-[var(--color-text-secondary)]">
-            MST bên mua
+
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              MST Bên mua (10 hoặc 13 số)
+            </span>
             <input
-              aria-label="MST bên mua"
+              type="text"
               value={buyerTaxCode}
-              onChange={(e) => setBuyerTaxCode(e.target.value)}
-              className={`mt-1 font-mono ${inputClass}`}
+              onChange={(e) => {
+                setBuyerTaxCode(e.target.value);
+                invalidateVerification();
+              }}
+              placeholder="0100109106-001"
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 font-mono text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
           </label>
-          <label className="text-xs font-medium text-[var(--color-text-secondary)]">
-            Tỷ giá USD→VND
+
+          <label className="block md:col-span-2">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              Tên đơn vị sử dụng (Bên mua)
+            </span>
             <input
-              type="number"
-              min={1}
-              aria-label="Tỷ giá USD sang VND"
-              value={exchangeRate}
-              onChange={(e) => setExchangeRate(e.target.value)}
-              className={`mt-1 ${inputClass}`}
+              type="text"
+              value={buyerName}
+              onChange={(e) => {
+                setBuyerName(e.target.value);
+                invalidateVerification();
+              }}
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+            />
+          </label>
+
+          <label className="block md:col-span-2">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              Địa chỉ đơn vị sử dụng
+            </span>
+            <input
+              type="text"
+              value={buyerAddress}
+              onChange={(e) => {
+                setBuyerAddress(e.target.value);
+                invalidateVerification();
+              }}
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
           </label>
         </div>
-        {departmentsError && (
-          <p className="mt-2 text-xs text-[var(--color-warning)]">{departmentsError}</p>
-        )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        {/* Hidden/Advanced Seller Info (kept editable if needed via state) */}
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              Tên đơn vị cấp phát (Bên bán)
+            </span>
+            <input
+              type="text"
+              value={sellerName}
+              onChange={(e) => {
+                setSellerName(e.target.value);
+                invalidateVerification();
+              }}
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+              Địa chỉ bên bán
+            </span>
+            <input
+              type="text"
+              value={sellerAddress}
+              onChange={(e) => {
+                setSellerAddress(e.target.value);
+                invalidateVerification();
+              }}
+              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs text-[var(--color-text)] focus:border-[var(--color-primary)] focus:outline-none"
+            />
+          </label>
+        </div>
+
+        {/* 3-Button Action Toolbar */}
+        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[var(--color-border)] pt-4">
           <button
             type="button"
             onClick={() => void handleValidate()}
-            disabled={busy !== null || !periodValid}
-            className={primaryButton}
+            disabled={isValidating}
+            className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:opacity-60"
           >
-            {busy === 'validate' ? (
+            {isValidating ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <ShieldCheck className="h-4 w-4" />
             )}
             Kiểm tra Poka-yoke
           </button>
+
           <button
             type="button"
-            onClick={() => void handleExportXml()}
-            disabled={busy !== null || !exportUnlocked}
-            className={secondaryButton}
-            title={exportUnlocked ? undefined : 'Cần kiểm tra Poka-yoke đạt cho bộ lọc hiện tại'}
+            onClick={handlePrintInvoice}
+            disabled={!isVerified || !invoiceSummary}
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-muted)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy === 'xml' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCode2 className="h-4 w-4" />}
-            Tải XML QĐ 1450
+            <Printer className="h-4 w-4 text-[var(--color-primary)]" />
+            In hóa đơn
           </button>
+
           <button
             type="button"
-            onClick={() => void handleExportPdf()}
-            disabled={busy !== null || !exportUnlocked}
-            className={secondaryButton}
-            title={exportUnlocked ? undefined : 'Cần kiểm tra Poka-yoke đạt cho bộ lọc hiện tại'}
+            onClick={() => void handleGeneratePdf()}
+            disabled={!isVerified || !invoiceSummary || isGeneratingPdf}
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-muted)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-            Xuất PDF
+            {isGeneratingPdf ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4 text-emerald-600" />
+            )}
+            Xuất PDF (MinIO)
           </button>
         </div>
-        {!exportUnlocked && preview && (
-          <p className="mt-2 text-xs text-[var(--color-warning)]">
-            Bộ lọc đã thay đổi sau lần kiểm tra. Chạy lại Kiểm tra Poka-yoke để mở khóa xuất chứng từ.
-          </p>
+
+        {/* Status Notifications */}
+        {generalError && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-[var(--color-danger-soft)] p-3.5 text-sm text-[var(--color-danger)]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{generalError}</span>
+          </div>
+        )}
+
+        {pdfResult && (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"
+          >
+            <div>
+              <p className="font-semibold">
+                Đã lưu hóa đơn PDF lên MinIO bucket <code>{pdfResult.bucket}</code> (
+                <code>{pdfResult.object_name}</code>)
+              </p>
+              <p className="mt-0.5 text-emerald-700">
+                Presigned URL có hiệu lực trong {Math.round(pdfResult.expires_in_seconds / 3600)} giờ.
+              </p>
+            </div>
+            <a
+              href={pdfResult.download_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Mở / Tải PDF
+            </a>
+          </div>
         )}
       </section>
 
-      {error && (
-        <div role="alert" className="rounded-lg border border-[var(--color-danger)] bg-[var(--color-danger-soft)] p-3 text-sm text-[var(--color-danger)]">
-          {error}
-        </div>
-      )}
-      {xmlNotice && (
-        <div role="status" className="rounded-lg border border-[var(--color-success)] bg-[var(--color-success-soft)] p-3 text-sm text-[var(--color-success)]">
-          {xmlNotice}
-        </div>
-      )}
-      {pdfResult && (
-        <div role="status" className="rounded-lg border border-[var(--color-success)] bg-[var(--color-success-soft)] p-3 text-sm text-[var(--color-text)]">
-          Đã lưu PDF hóa đơn số <strong>{pdfResult.invoice_number}</strong>.{' '}
-          <a href={pdfResult.download_url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--color-primary)] underline">
-            Mở lại PDF
-          </a>{' '}
-          (liên kết hết hạn sau {Math.round(pdfResult.expires_in_seconds / 3600)} giờ).
-        </div>
-      )}
-
-      {busy === 'validate' && !preview && (
-        <div className="h-40 animate-pulse rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)]" />
-      )}
-
-      {!preview && busy !== 'validate' && (
-        <div className="rounded-xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-secondary)]">
-          Chọn kỳ và phòng ban, rồi bấm <strong>Kiểm tra Poka-yoke</strong> để xem bảng kê trước khi xuất.
-        </div>
-      )}
-
-      {preview && (
+      {/* Invoice Preview Sheet (Exact 7-Section Approved Template) */}
+      {invoiceSummary ? (
         <section
-          aria-label="Bản xem trước bảng kê"
-          className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs"
+          aria-label="Bản xem trước Hóa đơn FinOps QĐ 1450"
+          className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-sm sm:p-8 print:max-w-none print:border-0 print:p-0 print:shadow-none"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-[var(--color-text)]">
-                Bảng kê {preview.department_name} · {preview.billing_period_label}
-              </h2>
-              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                Ký hiệu {preview.invoice_template_code} / {preview.invoice_series} · Số dự kiến{' '}
-                {preview.invoice_number} · Mã tra cứu <span className="font-mono">{preview.lookup_code}</span>
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="rounded-full bg-[var(--color-success-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-success)]">
-                Poka-yoke: đạt
+          {/* 1. Header */}
+          <div className="border-b-2 border-blue-600 pb-4 text-center">
+            <h3 className="text-lg font-bold tracking-wide text-blue-700 sm:text-xl">
+              HÓA ĐƠN GIÁ TRỊ GIA TĂNG / BẢNG KÊ FINOPS
+            </h3>
+            <p className="mt-1 text-sm text-slate-800">
+              Mẫu số: <strong>{invoiceSummary.invoice_template_code}</strong> | Ký hiệu:{' '}
+              <strong>{invoiceSummary.invoice_series}</strong> | Số:{' '}
+              <strong>{invoiceSummary.invoice_number}</strong>
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              Ngày lập: <strong>{invoiceSummary.issue_date}</strong> | Kỳ tính cước:{' '}
+              <strong>{invoiceSummary.billing_period_label}</strong>
+            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-700">
+              <span>
+                Mã tra cứu: <strong className="font-mono">{invoiceSummary.lookup_code}</strong>
               </span>
-              <span className="rounded-full bg-[var(--color-warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-warning)]">
-                Chưa ký số
+              <span className="text-slate-300">|</span>
+              <span className="inline-flex items-center rounded-full border border-emerald-400 bg-emerald-50 px-3 py-0.5 text-xs font-semibold text-emerald-700">
+                ✓ Đã kiểm duyệt Poka-yoke (Nội bộ)
               </span>
             </div>
           </div>
 
-          {preview.items.length === 0 ? (
-            <p className="mt-4 text-sm text-[var(--color-text-secondary)]">
-              Không có tài sản đang hoạt động trong phạm vi này: bảng kê trống.
-            </p>
-          ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-[var(--color-text-muted)]">
-                  <tr className="border-b border-[var(--color-border)]">
-                    <th className="py-2 pr-2">STT</th>
-                    <th className="py-2 pr-2">Mã TS</th>
-                    <th className="py-2 pr-2">Tên dịch vụ</th>
-                    <th className="py-2 pr-2 text-right">Đơn giá (VND)</th>
-                    <th className="py-2 pr-2 text-right">Thuế suất</th>
-                    <th className="py-2 pr-2 text-right">Tiền thuế</th>
-                    <th className="py-2 text-right">Thành tiền</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.items.map((item) => (
-                    <tr key={item.asset_id} className="border-b border-[var(--color-border)] text-[var(--color-text)]">
-                      <td className="py-1.5 pr-2">{item.stt}</td>
-                      <td className="py-1.5 pr-2 font-mono">{item.asset_tag}</td>
-                      <td className="py-1.5 pr-2">{item.name}</td>
-                      <td className="py-1.5 pr-2 text-right">{vnd.format(item.unit_price_vnd)}</td>
-                      <td className="py-1.5 pr-2 text-right">{item.vat_rate}</td>
-                      <td className="py-1.5 pr-2 text-right">{vnd.format(item.vat_amount_vnd)}</td>
-                      <td className="py-1.5 text-right">{vnd.format(item.total_amount_vnd)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {/* 2. 2-Column Seller / Buyer Info */}
+          <div className="mt-5 grid grid-cols-1 gap-5 text-xs leading-6 sm:grid-cols-2">
+            <div>
+              <p className="font-bold uppercase text-slate-900">ĐƠN VỊ CẤP PHÁT (BÊN BÁN):</p>
+              <p className="font-medium text-slate-900">{invoiceSummary.seller_info.name}</p>
+              <p>
+                MST: <strong className="font-mono">{invoiceSummary.seller_info.tax_code}</strong>
+              </p>
+              <p>Địa chỉ: {invoiceSummary.seller_info.address}</p>
             </div>
-          )}
 
-          <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-xs text-[var(--color-text-muted)]">Cộng tiền hàng</dt>
-              <dd className="font-semibold text-[var(--color-text)]">{vnd.format(preview.total_before_tax_vnd)} ₫</dd>
+              <p className="font-bold uppercase text-slate-900">ĐƠN VỊ SỬ DỤNG (BÊN MUA):</p>
+              <p className="font-medium text-slate-900">{invoiceSummary.buyer_info.name}</p>
+              <p>
+                MST đơn vị:{' '}
+                <strong className="font-mono">{invoiceSummary.buyer_info.tax_code}</strong> | Mã
+                phòng ban: <strong className="font-mono">{invoiceSummary.department_code}</strong>
+              </p>
+              <p>Địa chỉ: {invoiceSummary.buyer_info.address || 'Chưa cập nhật'}</p>
+              <p>
+                Người phụ trách (Lead): <strong>{invoiceSummary.lead_name}</strong>
+              </p>
             </div>
-            <div>
-              <dt className="text-xs text-[var(--color-text-muted)]">Tiền thuế GTGT</dt>
-              <dd className="font-semibold text-[var(--color-text)]">{vnd.format(preview.total_vat_vnd)} ₫</dd>
+          </div>
+
+          {/* 3. Payment Bar */}
+          <div className="mt-4 border-l-4 border-blue-600 bg-slate-50 px-4 py-2.5 text-xs text-slate-800">
+            <strong>Hình thức thanh toán:</strong>{' '}
+            {invoiceSummary.payment_method ||
+              'Chuyển khoản / Phân bổ ngân sách nội bộ (Chargeback)'}{' '}
+            &nbsp;|&nbsp; <strong>Đơn vị tiền tệ:</strong> {invoiceSummary.currency || 'VND'}
+          </div>
+
+          {/* 4. 7-Column Service Table */}
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full border-collapse border border-slate-300 text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-800">
+                  <th className="border border-slate-300 px-2.5 py-2 text-center font-semibold">
+                    STT
+                  </th>
+                  <th className="border border-slate-300 px-3 py-2 text-left font-semibold">
+                    Tên dịch vụ / Tài nguyên Cloud
+                  </th>
+                  <th className="border border-slate-300 px-2.5 py-2 text-center font-semibold">
+                    ĐVT
+                  </th>
+                  <th className="border border-slate-300 px-2.5 py-2 text-center font-semibold">
+                    SL
+                  </th>
+                  <th className="border border-slate-300 px-3 py-2 text-right font-semibold">
+                    Đơn giá (VND)
+                  </th>
+                  <th className="border border-slate-300 px-2.5 py-2 text-center font-semibold">
+                    Thuế
+                  </th>
+                  <th className="border border-slate-300 px-3 py-2 text-right font-semibold">
+                    Thành tiền (VND)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoiceSummary.items.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="border border-slate-300 px-3 py-4 text-center italic text-slate-500"
+                    >
+                      Không có phát sinh chi phí tài nguyên trong kỳ đối soát này.
+                    </td>
+                  </tr>
+                ) : (
+                  invoiceSummary.items.map((item) => (
+                    <tr key={item.asset_id} className="hover:bg-slate-50/70">
+                      <td className="border border-slate-300 px-2.5 py-2 text-center">{item.stt}</td>
+                      <td className="border border-slate-300 px-3 py-2">
+                        <div className="font-medium text-slate-900">{item.name}</div>
+                        <div className="font-mono text-[11px] text-slate-500">
+                          {item.asset_tag} • {item.asset_type}
+                        </div>
+                      </td>
+                      <td className="border border-slate-300 px-2.5 py-2 text-center">
+                        {item.unit}
+                      </td>
+                      <td className="border border-slate-300 px-2.5 py-2 text-center">
+                        {item.quantity}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-2 text-right font-mono">
+                        {formatVnd(item.unit_price_vnd)}
+                      </td>
+                      <td className="border border-slate-300 px-2.5 py-2 text-center font-medium">
+                        {item.vat_rate === 'KCT' ? 'KCT*' : item.vat_rate}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-2 text-right font-mono">
+                        {formatVnd(item.amount_before_tax_vnd)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+            <p className="mt-1.5 text-[11px] italic text-slate-500">
+              *KCT: Dịch vụ phần mềm không chịu thuế GTGT theo quy định pháp luật hiện hành.
+            </p>
+          </div>
+
+          {/* 5. Right-Aligned 4-Row Totals + Words */}
+          <div className="mt-5 flex justify-end">
+            <div className="w-full max-w-sm space-y-1.5 text-xs">
+              <div className="flex items-center justify-between text-slate-700">
+                <span>Tổng tiền dịch vụ chịu thuế (10%):</span>
+                <span className="font-mono font-medium">
+                  {formatVnd(
+                    invoiceSummary.taxable_subtotal_vnd ??
+                      invoiceSummary.items
+                        .filter((i) => i.vat_rate !== 'KCT')
+                        .reduce((acc, i) => acc + i.amount_before_tax_vnd, 0),
+                  )}{' '}
+                  đ
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-700">
+                <span>Tiền thuế GTGT (10%):</span>
+                <span className="font-mono font-medium">
+                  {formatVnd(invoiceSummary.total_vat_vnd)} đ
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-700">
+                <span>Dịch vụ không chịu thuế (KCT):</span>
+                <span className="font-mono font-medium">
+                  {formatVnd(
+                    invoiceSummary.non_taxable_subtotal_vnd ??
+                      invoiceSummary.items
+                        .filter((i) => i.vat_rate === 'KCT')
+                        .reduce((acc, i) => acc + i.amount_before_tax_vnd, 0),
+                  )}{' '}
+                  đ
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-800 pt-2 text-sm font-bold text-blue-800">
+                <span>TỔNG CỘNG TIỀN THANH TOÁN:</span>
+                <span className="font-mono">{formatVnd(invoiceSummary.total_payment_vnd)} đ</span>
+              </div>
             </div>
-            <div>
-              <dt className="text-xs text-[var(--color-text-muted)]">Tổng thanh toán</dt>
-              <dd className="font-semibold text-[var(--color-text)]" data-testid="invoice-total">
-                {vnd.format(preview.total_payment_vnd)} ₫
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-2 text-xs italic text-[var(--color-text-secondary)]">{preview.amount_in_words_vi}</p>
-          <p className="mt-3 break-all font-mono text-[11px] text-[var(--color-text-muted)]">
-            SHA-256 dữ liệu: {preview.audit_hash}
+          </div>
+
+          <p className="mt-4 text-xs text-slate-800">
+            <strong>Số tiền viết bằng chữ:</strong>{' '}
+            <em className="italic">{invoiceSummary.amount_in_words_vi}</em>
           </p>
-          <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
-            Bảng kê nội bộ, chưa gắn chữ ký số của tổ chức chứng thực (CA); cần đối chiếu pháp lý trước
-            khi dùng làm hóa đơn điện tử chính thức.
-          </p>
+
+          {/* 6. 2-Column Signature Block */}
+          <div className="mt-6 grid grid-cols-1 gap-6 border-t border-slate-200 pt-5 text-center text-xs sm:grid-cols-2">
+            <div className="flex flex-col justify-between">
+              <div>
+                <p className="font-bold uppercase text-slate-900">ĐƠN VỊ THỤ HƯỞNG XÁC NHẬN</p>
+                <p className="mt-0.5 italic text-slate-500">
+                  (Trưởng bộ phận / Lead ký, ghi rõ họ tên)
+                </p>
+              </div>
+              <p className="mt-12 font-bold text-slate-900">{invoiceSummary.lead_name}</p>
+            </div>
+
+            <div>
+              <p className="font-bold uppercase text-slate-900">
+                ĐƠN VỊ CẤP PHÁT (BẢNG KÊ NỘI BỘ)
+              </p>
+              <p className="mt-0.5 italic text-slate-500">(Chưa thực hiện ký số điện tử CA/Token)</p>
+              <div className="mx-auto mt-3 max-w-xs rounded-md border border-amber-400 bg-amber-50/80 px-3.5 py-2.5 text-left text-[11px] leading-5 text-amber-900">
+                <p className="font-bold text-amber-800">CHƯA KÝ SỐ</p>
+                <p>Đơn vị phát hành: HỆ THỐNG ITASSET &amp; FINOPS DX-OS</p>
+                <p>Ngày lập: {invoiceSummary.signed_at || invoiceSummary.issue_date}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* 7. Dashed Audit Trail Box */}
+          <div className="mt-6 rounded-md border border-dashed border-slate-400 bg-slate-50 px-4 py-3 font-mono text-[11px] leading-5 text-slate-700">
+            <p className="font-bold text-slate-800">THÔNG TIN KIỂM TOÁN BẤT BIẾN (AUDIT TRAIL):</p>
+            <p>• Chuẩn dữ liệu: QĐ 1450/QĐ-TCT (XML Schema v2.0.0)</p>
+            <p className="break-all">• SHA-256 Chain Hash: {invoiceSummary.audit_hash}</p>
+          </div>
         </section>
+      ) : (
+        <div className="rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-surface-muted)]/50 px-6 py-10 text-center text-sm text-[var(--color-text-secondary)]">
+          Chọn Kỳ tính cước, Phòng ban và bấm <strong>Kiểm tra Poka-yoke</strong> để tạo bản xem
+          trước Hóa đơn FinOps chuẩn QĐ 1450/QĐ-TCT.
+        </div>
       )}
 
-      <PokaYokeAlertModal failure={failure} onClose={() => setFailure(null)} />
+      {/* Poka-yoke 422 Alert Modal */}
+      <PokaYokeAlertModal
+        isOpen={isAlertOpen}
+        violations={violations}
+        onClose={() => setIsAlertOpen(false)}
+        onRetryValidate={() => void handleValidate()}
+      />
     </div>
   );
 }
