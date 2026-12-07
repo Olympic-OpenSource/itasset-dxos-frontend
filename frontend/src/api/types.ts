@@ -14,6 +14,7 @@ export interface ApiError {
   status: number | null;
   message: string;
   details?: string[];
+  rawDetail?: unknown;
   /** Raw JSON body of a 422 response (e.g. Poka-yoke violations). */
   payload?: unknown;
 }
@@ -322,4 +323,87 @@ export interface ChatbotAskResponse {
   model?: string;
   sources: string[];
   redactions_applied: number;
+}
+
+export interface InvoiceFilterPayload {
+  billing_period: string;
+  department_id?: string | null;
+  seller_tax_code: string;
+  seller_name?: string;
+  seller_address?: string;
+  buyer_tax_code: string;
+  buyer_name: string;
+  buyer_address?: string;
+  exchange_rate_vnd?: number;
+}
+
+export interface InvoicePartyInfo {
+  name: string;
+  tax_code: string;
+  address: string;
+  department_code?: string | null;
+  lead_name?: string | null;
+}
+
+export interface InvoiceLineItem {
+  stt: number;
+  asset_id: string;
+  asset_tag: string;
+  name: string;
+  asset_type: string;
+  unit: string;
+  quantity: number;
+  unit_price_vnd: number;
+  amount_before_tax_vnd: number;
+  vat_rate: string;
+  vat_amount_vnd: number;
+  total_amount_vnd: number;
+}
+
+export interface PokaYokeViolation {
+  code: string;
+  severity: 'ERROR' | 'WARNING';
+  field_or_asset: string;
+  message: string;
+  remediation: string;
+}
+
+export interface InvoiceSummaryData {
+  invoice_template_code: string;
+  invoice_series: string;
+  invoice_number: string;
+  lookup_code: string;
+  issue_date: string;
+  issue_date_iso: string;
+  signed_at: string;
+  billing_period: string;
+  billing_period_label: string;
+  payment_method: string;
+  currency: string;
+  exchange_rate_vnd: number;
+  department_id?: string | null;
+  department_code: string;
+  department_name: string;
+  lead_name: string;
+  seller_info: InvoicePartyInfo;
+  buyer_info: InvoicePartyInfo;
+  items: InvoiceLineItem[];
+  taxable_subtotal_vnd: number;
+  non_taxable_subtotal_vnd: number;
+  total_before_tax_vnd: number;
+  total_vat_vnd: number;
+  total_payment_vnd: number;
+  amount_in_words_vi: string;
+  audit_hash: string;
+  poka_yoke_status: 'POKA_YOKE_VERIFIED';
+}
+
+export interface InvoicePdfResponse {
+  invoice_number: string;
+  lookup_code: string;
+  bucket: string;
+  object_name: string;
+  download_url: string;
+  expires_in_seconds: number;
+  audit_hash: string;
 }
