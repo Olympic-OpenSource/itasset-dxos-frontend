@@ -15,7 +15,7 @@ interface FastApiValidationItem {
 }
 
 export interface BackendErrorPayload {
-  detail?: string | FastApiValidationItem[];
+  detail?: string | FastApiValidationItem[] | { message?: string; code?: string };
   message?: string;
   reason?: string;
 }
@@ -91,6 +91,16 @@ function extractValidationDetails(data?: BackendErrorPayload): string[] {
     return [data.detail.trim()];
   }
 
+  if (
+    data.detail &&
+    !Array.isArray(data.detail) &&
+    typeof data.detail === 'object' &&
+    typeof data.detail.message === 'string' &&
+    data.detail.message.trim().length > 0
+  ) {
+    return [data.detail.message.trim()];
+  }
+
   if (Array.isArray(data.detail)) {
     const messages = data.detail
       .map((item) => {
@@ -163,6 +173,7 @@ export function normalizeApiError(error: AxiosError<BackendErrorPayload>): ApiEr
           ? details.join(' | ')
           : 'Yêu cầu vi phạm ràng buộc kiểm tra (HTTP 422).',
       details,
+      payload: data,
     };
   }
 

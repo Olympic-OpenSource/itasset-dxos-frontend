@@ -14,6 +14,8 @@ export interface ApiError {
   status: number | null;
   message: string;
   details?: string[];
+  /** Raw JSON body of a 422 response (e.g. Poka-yoke violations). */
+  payload?: unknown;
 }
 
 export interface HealthResponse {
