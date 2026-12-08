@@ -10,8 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { fetchApprovalRequests, submitRequestDecision } from '../../api/processAudit';
-import type { ApiError, ResourceRequestItem } from '../../api/types';
+import {
+  fetchApprovalRequests,
+  fetchEmployees,
+  submitRequestDecision,
+} from '../../api/processAudit';
+import type { ApiError, EmployeeItem, ResourceRequestItem } from '../../api/types';
 import { hasAnyRole } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
 
@@ -58,6 +62,7 @@ export function Approvals() {
   const canApprove = hasAnyRole(roles, ['Lead', 'IT_Admin']);
 
   const [requests, setRequests] = useState<ResourceRequestItem[]>([]);
+  const [employeesById, setEmployeesById] = useState<Record<string, EmployeeItem>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -78,8 +83,20 @@ export function Approvals() {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await fetchApprovalRequests();
+      const [data, users] = await Promise.all([
+        fetchApprovalRequests(),
+        Promise.resolve(fetchEmployees())
+          .then((list) => (Array.isArray(list) ? list : []))
+          .catch(() => [] as EmployeeItem[]),
+      ]);
       setRequests(data);
+      const map: Record<string, EmployeeItem> = {};
+      for (const emp of users) {
+        if (emp?.id) {
+          map[emp.id] = emp;
+        }
+      }
+      setEmployeesById(map);
     } catch (err: unknown) {
       const apiErr = err as ApiError;
       setError({
@@ -96,9 +113,31 @@ export function Approvals() {
     void loadRequests();
   }, [loadRequests]);
 
+  const resolveRequester = useCallback(
+    (req: ResourceRequestItem): { name: string; subtext: string | null } => {
+      const emp = req.requester_id ? employeesById[req.requester_id] : undefined;
+      const displayName =
+        req.requester_name?.trim() ||
+        emp?.full_name?.trim() ||
+        emp?.username?.trim() ||
+        req.requester_id ||
+        '—';
+      const dept = req.department?.trim() || emp?.department_name?.trim() || null;
+      const usernameTag =
+        emp?.username && emp.username !== displayName ? `@${emp.username}` : null;
+      const subParts = [usernameTag, dept].filter(Boolean);
+      return {
+        name: displayName,
+        subtext: subParts.length > 0 ? subParts.join(' • ') : null,
+      };
+    },
+    [employeesById],
+  );
+
   const filteredRequests = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return requests.filter((req) => {
+      const requester = resolveRequester(req);
       const matchesStatus =
         statusFilter === 'ALL' || req.status.toUpperCase() === statusFilter.toUpperCase();
       const matchesType =
@@ -106,12 +145,13 @@ export function Approvals() {
       const matchesQuery =
         q.length === 0 ||
         req.id.toLowerCase().includes(q) ||
-        (req.requester_name ?? '').toLowerCase().includes(q) ||
+        requester.name.toLowerCase().includes(q) ||
+        (requester.subtext ?? '').toLowerCase().includes(q) ||
         (req.requester_id ?? '').toLowerCase().includes(q) ||
         (req.justification ?? '').toLowerCase().includes(q);
       return matchesStatus && matchesType && matchesQuery;
     });
-  }, [requests, searchTerm, statusFilter, typeFilter]);
+  }, [requests, searchTerm, statusFilter, typeFilter, resolveRequester]);
 
   const handleConfirmApprove = async () => {
     if (!approveTarget || !canApprove) return;
@@ -307,17 +347,19 @@ export function Approvals() {
                   const ttlDays = req.requested_specs?.ttl_days;
                   const estCost = req.requested_specs?.estimated_monthly_cost;
 
+                  const requester = resolveRequester(req);
+
                   return (
                     <tr key={req.id} className="hover:bg-[var(--color-surface-muted)]/40">
                       <td className="py-3.5 pr-4 font-mono text-xs font-semibold text-[var(--color-text)]">
                         {req.id.slice(0, 12)}
                       </td>
                       <td className="py-3.5 pr-4">
-                        <p className="font-medium text-[var(--color-text)]">
-                          {req.requester_name || req.requester_id || '—'}
-                        </p>
-                        {req.department && (
-                          <p className="text-xs text-[var(--color-text-muted)]">{req.department}</p>
+                        <p className="font-medium text-[var(--color-text)]">{requester.name}</p>
+                        {requester.subtext && (
+                          <p className="text-xs text-[var(--color-text-muted)]">
+                            {requester.subtext}
+                          </p>
                         )}
                       </td>
                       <td className="py-3.5 pr-4">
@@ -414,8 +456,13 @@ export function Approvals() {
             <dl className="mt-4 space-y-2.5 text-sm">
               <div className="flex justify-between gap-4">
                 <dt className="text-[var(--color-text-muted)]">Người yêu cầu</dt>
-                <dd className="font-medium text-[var(--color-text)]">
-                  {selectedRequest.requester_name || selectedRequest.requester_id || '—'}
+                <dd className="text-right font-medium text-[var(--color-text)]">
+                  <span>{resolveRequester(selectedRequest).name}</span>
+                  {resolveRequester(selectedRequest).subtext && (
+                    <span className="block text-xs font-normal text-[var(--color-text-muted)]">
+                      {resolveRequester(selectedRequest).subtext}
+                    </span>
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between gap-4">
