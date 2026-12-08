@@ -15,10 +15,10 @@
 | Không gian | Đường dẫn | Vai trò được phép | Nghiệp vụ thực tế |
 | :--- | :--- | :--- | :--- |
 | **Tổng quan (`HOME`)** | `/` | Tất cả vai trò đã đăng nhập | Hiển thị thông tin phiên đăng nhập, số liệu tổng quan theo vai trò từ `GET /api/v1/dashboard/summary` và lối tắt vào các phân hệ được cấp quyền |
-| **`[H]` Cổng Cá nhân (Self-Service)** | `/self-service` | `Staff`, `Lead`, `IT_Admin` | Xem tài sản được cấp kèm nhãn hạn dùng TTL (`EXPIRING` / `EXPIRED`), gửi yêu cầu gia hạn, tạo đơn xin cấp Sandbox / SaaS có báo giá thời gian thực (`GET /api/v1/sandbox/quote`) và hiển thị phản hồi chặn Poka-yoke (`HTTP 422`) |
+| **`[H]` Cổng Cá nhân (Self-Service)** | `/self-service` | `Staff`, `Lead`, `IT_Admin` | Xem tài sản được cấp kèm nhãn hạn dùng TTL (`EXPIRING` / `EXPIRED`), bộ lọc tức thì `[Tất cả \| Tài sản của tôi]` (`?mine=true` cho `Lead`, `IT_Admin`, `FinOps`, ẩn với `Staff`), gửi yêu cầu gia hạn, tạo đơn xin cấp Sandbox / SaaS có báo giá thời gian thực (`GET /api/v1/sandbox/quote`) và hiển thị phản hồi chặn Poka-yoke (`HTTP 422`) |
 | **`[P]` Quy trình & Nhân sự (Process & People)** | `/process` | `Lead`, `IT_Admin` | Trung tâm phê duyệt đơn cấp phát (`Approvals`), quy trình Offboarding nhân sự kích hoạt kill-switch (`StaffOffboard` — chỉ `IT_Admin`) và tra cứu/kiểm chứng sổ cái kiểm toán SHA-256 (`AuditLedger`) |
-| **`[D]` Phân tích Chi phí (FinOps Analytics)** | `/analytics` | `FinOps` | Thống kê chi phí theo phòng ban giữ nguyên tiền tệ gốc, phân tích Shadow IT / tài sản vô chủ và mở hoặc nhúng bảng điều khiển Metabase BI |
-| **`[I]` Trợ lý FinOps AI (FinOps Intelligence)** | `/finops-ai` | `FinOps`, `IT_Admin` | Giám sát trạng thái cắm nóng `plugin-finops-ai`, kích hoạt quét tối ưu chi phí, lọc & xuất CSV khuyến nghị `OPEN`, thực thi thu hồi 1 chạm có xác nhận và hỏi đáp với `FinOpsChatbot` |
+| **`[D]` Phân tích Chi phí (FinOps Analytics)** | `/analytics` | `FinOps` | Thống kê chi phí theo phòng ban giữ nguyên tiền tệ gốc, phân tích Shadow IT / tài sản vô chủ và nhúng trực tiếp bảng điều khiển Metabase BI qua JWT ký phía Backend (`GET /api/v1/analytics/embedded-url`, Skeleton Loading, `EmbedToolbar` Làm mới & Toàn màn hình, tự gia hạn token trước 10 phút) |
+| **`[I]` Trợ lý FinOps AI (FinOps Intelligence)** | `/finops-ai` | `FinOps`, `IT_Admin` | Giám sát trạng thái cắm nóng `plugin-finops-ai`, kích hoạt quét tối ưu chi phí, lọc & xuất CSV khuyến nghị `OPEN`, thực thi thu hồi 1 chạm, **Tab Hóa đơn & Bảng kê FinOps QĐ 1450** (kiểm soát Poka-yoke 422, hiển thị trung thực `CHƯA KÝ SỐ`, In A4, xuất PDF MinIO Presigned URL 2 giờ) và hỏi đáp với `FinOpsChatbot` |
 
 > [!NOTE]
 > Frontend chỉ thực hiện kiểm soát hiển thị và điều hướng theo vai trò đọc từ JWT Keycloak (`Staff`, `Lead`, `IT_Admin`, `FinOps`). Lớp thực thi bảo mật và phân quyền dữ liệu thực tế nằm tại Apache APISIX, FastAPI Backend và PostgreSQL RLS.
@@ -68,7 +68,8 @@ Toàn bộ cấu hình máy khách đọc qua `frontend/src/config/env.ts` từ 
 | `VITE_KEYCLOAK_CLIENT_ID` | `frontend-web` | Public Client ID (PKCE S256) |
 | `VITE_API_BASE_URL` | `http://localhost:9080/api/v1` | URL gốc API Gateway (APISIX) |
 | `VITE_METABASE_BASE_URL` | `http://localhost:3002` | URL gốc giao diện Metabase BI |
-| `VITE_METABASE_DASHBOARD_URL` | *(trống)* | URL dashboard nhúng công khai (tùy chọn) |
+| `VITE_METABASE_DASHBOARD_URL` | *(trống)* | URL dashboard nhúng công khai (tùy chọn; để trống để dùng Signed Embedding JWT từ Backend) |
+| `VITE_ANALYTICS_EMBED_MOCK` | `false` | Bật `true` chỉ khi cần phát triển giao diện `/analytics` song song không cần Backend ký JWT |
 | `FRONTEND_PORT` | `3000` | Cổng host ánh xạ vào cổng `80` của Nginx trong `docker-compose.yml` |
 
 > [!WARNING]
@@ -98,13 +99,14 @@ itasset-dxos-frontend/
 ├── frontend/
 │   ├── public/                       # logo.png, favicon.svg, icons.svg
 │   ├── src/
-│   │   ├── api/                      # client.ts (Axios + JWT), endpoints.ts, analytics.ts, dashboard.ts, finops.ts, processAudit.ts, selfService.ts, types.ts
+│   │   ├── api/                      # client.ts (Axios + JWT), endpoints.ts, analytics.ts, dashboard.ts, finops.ts, invoices.ts, processAudit.ts, selfService.ts, types.ts
 │   │   ├── app/                      # App.tsx, providers.tsx, router.tsx
 │   │   ├── auth/                     # keycloak.ts (singleton PKCE S256), AuthProvider.tsx, ProtectedRoute.tsx, permissions.ts, useAuth.ts
-│   │   ├── components/               # common/ (PageHeader, RoleBadge), feedback/ (LoadingScreen, AuthErrorScreen), layout/ (Sidebar, Header)
+│   │   ├── components/               # common/, feedback/, layout/, analytics/ (EmbedToolbar), finops/ (InvoiceBillingTab, PokaYokeAlertModal, printInvoice)
 │   │   ├── config/                   # env.ts, navigation.ts
 │   │   ├── layouts/                  # MainLayout.tsx
 │   │   ├── pages/                    # Home/, Login/, SelfService/ [H], Process/ [P], Analytics/ [D], FinOpsAI/ [I], Forbidden/, NotFound/
+│   │   ├── services/                 # analyticsService.ts (gọi /analytics/embedded-url, fallback & auto-renew)
 │   │   ├── styles/                   # index.css (design tokens Light Mode)
 │   │   ├── test/                     # setup.ts
 │   │   └── types/                    # auth.ts
@@ -120,6 +122,8 @@ itasset-dxos-frontend/
 ├── scripts/
 │   └── check_spdx.sh                 # Kiểm tra header SPDX-License-Identifier: Apache-2.0
 ├── .env.example                      # Biến môi trường mẫu ở gốc kho (Frontend + Metabase + Telegram)
+├── CHANGELOG.md                      # Lịch sử phiên bản (v1.0.0 -> v1.1.0)
+├── THIRD_PARTY_LICENSES.md           # Hồ sơ giấy phép thư viện bên thứ ba
 ├── docker-compose.yml                # Dịch vụ itasset-frontend trên mạng dxos-net
 ├── vercel.json                       # Cấu hình Vercel ở gốc kho
 ├── LICENSE                           # Apache License 2.0

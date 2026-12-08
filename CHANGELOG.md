@@ -4,15 +4,20 @@
 
 Tất cả các thay đổi đáng chú ý của kho lưu trữ **`itasset-dxos-frontend`** (Lớp 2 — Cổng Web H-P-D-I, Metabase BI & Bot phê duyệt chat trong hệ sinh thái **ITAsset & FinOps DX-OS — OLP PMNM 2026**) được ghi nhận theo chuẩn [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
-## [1.1.0] - 2026-12-07
+## [1.1.0] - 2026-12-08
 
 ### Added & Changed
+- **Nhúng Metabase BI Signed Embedding (`/analytics`):**
+  - Tạo `frontend/src/services/analyticsService.ts` gọi `GET /api/v1/analytics/embedded-url` (tương thích lùi `/api/v1/analytics/metabase/embed`, hỗ trợ chế độ mock song song `VITE_ANALYTICS_EMBED_MOCK`) và hỗ trợ `dashboard_id` dạng số hoặc chuỗi entity ID.
+  - Tạo `frontend/src/components/analytics/EmbedToolbar.tsx` và nâng cấp `AnalyticsPage.tsx` với khung `<iframe>` responsive, Skeleton Loading, màn hình xử lý lỗi thân thiện kèm nút **Thử kết nối lại**, thanh công cụ **Làm mới dữ liệu**, **Mở toàn màn hình** (Fullscreen API) và tự gia hạn token trước 10 phút.
+  - Cập nhật `bi/metabase/provision_metabase.py` tự động bật Static Signed Embedding và xuất bản dashboard.
 - **Bộ lọc `[Tất cả | Tài sản của tôi]` (`?mine=true`):** Bổ sung tham số `options?: { mine?: boolean }` vào `fetchMyAssets` (`frontend/src/api/selfService.ts`) và cụm nút Toggle kèm badge đếm số lượng trên `MyAssets.tsx` cho vai trò `Lead`, `IT_Admin`, `FinOps` (ẩn hoàn toàn với `Staff`).
 - **Tab Hóa đơn & Bảng kê FinOps (QĐ 1450/QĐ-TCT):**
-  - Tạo `InvoiceBillingTab.tsx` gắn vào `FinOpsAIPage.tsx` với bộ lọc Kỳ tính cước / Phòng ban / MST, tự động khóa xuất chứng từ khi thay đổi đầu vào, và bản xem trước hóa đơn chuẩn 7 phần (Mẫu số `1/001`, Ký hiệu `C26TDA`, bảng 7 cột có `KCT*`, 4 dòng tổng tiền + chữ tiếng Việt, khung chữ ký số `✓ Signature Valid`, Audit Trail SHA-256).
+  - Tạo `InvoiceBillingTab.tsx` gắn vào `FinOpsAIPage.tsx` với bộ lọc Kỳ tính cước / Phòng ban / MST, tự động khóa xuất chứng từ khi thay đổi đầu vào, và bản xem trước hóa đơn chuẩn 7 phần (Mẫu số `1/001`, Ký hiệu `C26TDA`, bảng 7 cột có `KCT*`, 4 dòng tổng tiền + chữ tiếng Việt, hiển thị trung thực trạng thái chữ ký **`CHƯA KÝ SỐ`** theo `signature_status: "UNSIGNED"` từ Backend, Audit Trail SHA-256).
+  - Hợp nhất toàn bộ client gọi API hóa đơn vào `frontend/src/api/invoices.ts`.
   - Tạo `PokaYokeAlertModal.tsx` hiển thị trực quan danh sách lỗi HTTP 422 (`INVALID_TAX_CODE`, `ORPHANED_ASSET_DETECTED`, `UNAPPROVED_REQUEST_PENDING`) kèm hướng dẫn khắc phục.
-  - Tạo `printInvoice.ts` hỗ trợ nút **In hóa đơn** xuất bản in A4 sạch (không in thừa header/tab ứng dụng, không cắt ngang khối tổng tiền và chữ ký) cùng nút **Xuất PDF (MinIO)** trả Presigned URL 2 giờ.
-- **Tài liệu & Kiểm thử:** Bổ sung `THIRD_PARTY_LICENSES.md`, `InvoiceBillingTab.test.tsx`, mở rộng `SelfService.test.tsx` (`13/13` test files, `86/86` tests PASS).
+  - Tạo `printInvoice.ts` hỗ trợ nút **In hóa đơn** xuất bản in A4 sạch đồng bộ trạng thái `CHƯA KÝ SỐ` cùng nút **Xuất PDF (MinIO)** trả Presigned URL 2 giờ.
+- **Tài liệu & Kiểm thử:** Bổ sung `THIRD_PARTY_LICENSES.md`, `EmbedToolbar.test.tsx`, `analyticsService.test.ts`, `invoices.test.ts`, `InvoiceBillingTab.test.tsx`, mở rộng `AnalyticsPage.test.tsx` và `SelfService.test.tsx` (**16/16** test files, **105/105** tests PASS, **84/84** tệp đạt chuẩn SPDX Apache-2.0).
 
 ## [1.0.0] - 2026-12-06
 
