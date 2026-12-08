@@ -318,7 +318,18 @@ export function printInvoiceDocument(invoice: InvoiceSummary): void {
   doc.write(html);
   doc.close();
 
+  let cleaned = false;
+  const fallbackTimer = window.setTimeout(() => {
+    if (!cleaned) {
+      cleaned = true;
+      iframe.remove();
+    }
+  }, 60_000);
+
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    window.clearTimeout(fallbackTimer);
     window.setTimeout(() => {
       iframe.remove();
     }, 500);

@@ -287,8 +287,9 @@ export function AnalyticsPage() {
             )}
             <button
               type="button"
+              disabled={kpiLoading}
               onClick={() => void handleRefreshAll()}
-              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] disabled:opacity-50"
             >
               <RefreshCw className={`h-4 w-4 ${kpiLoading ? 'animate-spin' : ''}`} />
               Làm mới
@@ -518,7 +519,9 @@ export function AnalyticsPage() {
                               <td className="py-2 pr-3 font-mono font-medium text-[var(--color-text)]">
                                 <div>{item.assetTag}</div>
                                 <div className="font-sans text-[11px] font-normal text-[var(--color-text-muted)]">
-                                  @{item.ownerUsername}
+                                  {item.ownerUsername === 'Chưa gán owner'
+                                    ? item.ownerUsername
+                                    : `@${item.ownerUsername}`}
                                 </div>
                               </td>
                               <td className="py-2 pr-3">

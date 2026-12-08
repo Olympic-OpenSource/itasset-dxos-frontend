@@ -40,7 +40,7 @@ export function HomePage() {
 
   const canSelfService = hasAnyRole(roles, ['Staff', 'Lead', 'IT_Admin']);
   const canProcess = hasAnyRole(roles, ['Lead', 'IT_Admin']);
-  const canFinOps = hasAnyRole(roles, ['FinOps']);
+  const canFinOps = hasAnyRole(roles, ['FinOps', 'IT_Admin']);
 
   return (
     <div className="space-y-6">

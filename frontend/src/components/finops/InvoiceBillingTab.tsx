@@ -32,7 +32,8 @@ function getCurrentYearMonth(): string {
 }
 
 function formatVnd(amount: number): string {
-  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(amount));
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(safe);
 }
 
 export function InvoiceBillingTab() {
@@ -202,6 +203,8 @@ export function InvoiceBillingTab() {
                 if (selected) {
                   const parts = selected.label.split(' — ');
                   setBuyerName(parts[1] ?? selected.label);
+                } else {
+                  setBuyerName('Toàn hệ thống ITAsset DX-OS');
                 }
                 invalidateVerification();
               }}
@@ -374,7 +377,11 @@ export function InvoiceBillingTab() {
                 <code>{pdfResult.object_name}</code>)
               </p>
               <p className="mt-0.5 text-emerald-700">
-                Presigned URL có hiệu lực trong {Math.round(pdfResult.expires_in_seconds / 3600)} giờ.
+                Presigned URL có hiệu lực trong{' '}
+                {pdfResult.expires_in_seconds >= 3600
+                  ? `${Math.round(pdfResult.expires_in_seconds / 3600)} giờ`
+                  : `${Math.max(1, Math.round(pdfResult.expires_in_seconds / 60))} phút`}
+                .
               </p>
             </div>
             <a

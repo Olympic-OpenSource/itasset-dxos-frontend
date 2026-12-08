@@ -96,7 +96,7 @@ function isSandboxType(assetType: string): boolean {
   return lower.includes('sandbox') || lower.includes('container') || lower.includes('vm');
 }
 
-export function MyAssets() {
+export function MyAssets({ onRenewCreated }: { onRenewCreated?: () => void } = {}) {
   const { roles } = useAuth();
   const canToggleMine = hasAnyRole(roles, ['Lead', 'IT_Admin', 'FinOps']);
 
@@ -108,6 +108,7 @@ export function MyAssets() {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'sandbox' | 'saas'>('ALL');
   const [renewAsset, setRenewAsset] = useState<AssetItem | null>(null);
+  const [renewSuccess, setRenewSuccess] = useState<string | null>(null);
 
   const effectiveMine = canToggleMine && isMine;
 
@@ -348,7 +349,7 @@ export function MyAssets() {
                     : 'Không tìm thấy tài sản phù hợp với bộ lọc'}
                 </p>
                 <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  Bạn có thể gửi yêu cầu cấp phát mới ở biểu mẫu bên cạnh.
+                  Bạn có thể gửi yêu cầu cấp phát mới bằng nút &ldquo;Xin cấp tài nguyên&rdquo; ở góc trên bên phải.
                 </p>
               </>
             )}
@@ -383,11 +384,20 @@ export function MyAssets() {
                 <tbody className="divide-y divide-[var(--color-border)]">
                   {filteredAssets.map((asset) => {
                     const statusInfo = getStatusBadgeStyle(asset.status);
+                    const statusUpper = asset.status.toUpperCase();
                     const sandbox = isSandboxType(asset.asset_type);
+                    const sandboxShape = sandbox ? readSandboxShape(asset.specs) : null;
+                    const eligibleForRenewal =
+                      Boolean(sandboxShape) &&
+                      sandboxShape!.cpu <= 4 &&
+                      sandboxShape!.memory_mb <= 4096 &&
+                      statusUpper !== 'REVOKED' &&
+                      statusUpper !== 'ORPHANED';
                     const expiresAt =
-                      typeof asset.specs === 'object' && asset.specs !== null
+                      asset.ttl?.expires_at ??
+                      (typeof asset.specs === 'object' && asset.specs !== null
                         ? asset.specs.expires_at
-                        : undefined;
+                        : undefined);
                     const formattedSpecs = formatSpecs(asset.specs);
 
                     return (
@@ -426,12 +436,11 @@ export function MyAssets() {
                         <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[var(--color-text-secondary)]">
                           <TtlCell
                             expiresAt={typeof expiresAt === 'string' ? expiresAt : undefined}
-                            canRenew={
-                              Boolean(readSandboxShape(asset.specs)) &&
-                              asset.status !== 'REVOKED' &&
-                              asset.status !== 'ORPHANED'
-                            }
-                            onRenew={() => setRenewAsset(asset)}
+                            canRenew={eligibleForRenewal}
+                            onRenew={() => {
+                              setRenewSuccess(null);
+                              setRenewAsset(asset);
+                            }}
                           />
                         </td>
                         <td className="sticky right-0 z-10 whitespace-nowrap border-l border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5 shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-[var(--color-surface-muted)]">
@@ -450,12 +459,30 @@ export function MyAssets() {
           </div>
         )}
       </div>
+      {renewSuccess && (
+        <div
+          role="status"
+          className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-[var(--color-success-soft)] px-4 py-2.5 text-xs font-medium text-[var(--color-success)]"
+        >
+          <span>{renewSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setRenewSuccess(null)}
+            className="underline hover:opacity-80"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
       {renewAsset && (
         <RenewDialog
           asset={renewAsset}
           onClose={() => setRenewAsset(null)}
           onCreated={() => {
+            const name = renewAsset.name;
             setRenewAsset(null);
+            setRenewSuccess(`Đã gửi yêu cầu gia hạn cho "${name}". Theo dõi trạng thái tại Lịch sử yêu cầu.`);
+            onRenewCreated?.();
           }}
         />
       )}
@@ -576,7 +603,7 @@ function RenewDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center">
       <div
         role="dialog"
         aria-modal="true"
@@ -602,7 +629,7 @@ function RenewDialog({
             <dt className="text-[var(--color-text-muted)]">Chi phí dự kiến</dt>
             <dd>
               {quote?.available
-                ? `${quote.estimated_period_cost} ${quote.currency}`
+                ? `${quote.estimated_period_cost} ${quote.currency ?? 'USD'}`
                 : quoteError
                   ? 'Không khả dụng'
                   : 'Đang tính...'}
