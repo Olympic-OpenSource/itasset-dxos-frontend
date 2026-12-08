@@ -71,12 +71,78 @@ export function getPriorityBadge(item: FinOpsRecommendationItem): {
 }
 
 export function extractPolicyCitation(rationale: string): string | null {
-  const match = rationale.match(/\|\s*Policy:\s*([^\]\n]+)/i);
+  const match =
+    rationale.match(/(?:\||\.)\s*Policy:\s*([^\n]+)/i) ??
+    rationale.match(/\bPolicy:\s*([^\n]+)/i);
   if (match && match[1]) {
-    const cleaned = match[1].trim();
+    const cleaned = match[1].replace(/\]\s*$/, '').replace(/\.\s*$/, '').trim();
     return cleaned || null;
   }
   return null;
+}
+
+export function formatRationaleDisplay(rationale: string): string {
+  const raw = rationale.trim();
+  if (!raw) return '—';
+
+  // Strip trailing Policy citation (displayed separately in the Policy card)
+  let text = raw
+    .replace(/\s*\[Verified savings:[^\]\n]*\|\s*Policy:[^\]\n]*\]\s*$/i, '')
+    .replace(/\s*(?:\||\.)\s*Policy:\s*[^\n]+$/i, '')
+    .trim();
+
+  // Translate deterministic English templates from plugin-finops-ai into Vietnamese
+  const prefixMap: Record<string, string> = {
+    TERMINATE_IDLE: 'Thu hồi máy chủ nhàn rỗi',
+    RIGHTSIZE_DOWN: 'Hạ cấu hình máy chủ',
+    RECLAIM_ORPHANED: 'Thu hồi tài sản vô chủ',
+    REVOKE_UNUSED_SAAS: 'Thu hồi bản quyền SaaS chưa dùng',
+  };
+
+  text = text.replace(/^\[([A-Z_]+)\]\s*([^:]+):\s*/i, (_m, code: string, tag: string) => {
+    const label = prefixMap[code.toUpperCase()] ?? code;
+    return `${label} (${tag.trim()}): `;
+  });
+
+  text = text.replace(
+    /CPU avg\s+([\d.]+)%\s*\(<5%\)\s*across\s+(\d+)\s+days\s+on\s+([^.]+)/i,
+    'CPU trung bình $1% (< 5%) liên tục trong $2 ngày trên cấu hình $3',
+  );
+
+  text = text.replace(
+    /status=ORPHANED\s+assigned to offboarded account\s+'([^']+)'/i,
+    "Trạng thái vô chủ (ORPHANED), gắn với tài khoản đã nghỉ việc '@$1'",
+  );
+
+  text = text.replace(
+    /SaaS license\s+'([^']+)'\s+unused\s*\(>30d:\s*(\d+)\s+days inactive\)/i,
+    "Bản quyền SaaS '$1' không sử dụng quá 30 ngày ($2 ngày không hoạt động)",
+  );
+
+  text = text.replace(
+    /SaaS license\s+'([^']+)'\s+unused\s*\(>30d:\s*last_login_at=([^)]+)\)/i,
+    "Bản quyền SaaS '$1' không sử dụng quá 30 ngày (đăng nhập gần nhất: $2)",
+  );
+
+  text = text.replace(
+    /Estimated monthly savings:\s*\$([\d.,]+)\s*USD\s*\(current\s*\$([\d.,]+)\/mo\)/i,
+    'Tiết kiệm ước tính: $$$1 USD/tháng (chi phí hiện tại $$$2/tháng)',
+  );
+
+  return text || raw;
+}
+
+export function formatFinOpsTimestamp(value?: string | null): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function getSuggestedActionText(recType: string): string {

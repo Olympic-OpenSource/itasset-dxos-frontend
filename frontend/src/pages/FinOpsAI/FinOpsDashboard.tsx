@@ -28,6 +28,7 @@ import { hasAnyRole } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
 import {
   computeFinOpsOverview,
+  formatRationaleDisplay,
   formatTypeLabel,
   getCategoryKey,
   getPriorityBadge,
@@ -615,7 +616,7 @@ export function FinOpsDashboard({
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-secondary)]">
-                          {item.rationale}
+                          {formatRationaleDisplay(item.rationale)}
                         </p>
                       </div>
 

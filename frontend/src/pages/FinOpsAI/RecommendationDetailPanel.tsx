@@ -3,6 +3,8 @@ import { MessageSquare, Shield, Zap } from 'lucide-react';
 import type { FinOpsRecommendationItem } from '../../api/types';
 import {
   extractPolicyCitation,
+  formatFinOpsTimestamp,
+  formatRationaleDisplay,
   formatTypeLabel,
   getPriorityBadge,
   getSuggestedActionText,
@@ -123,11 +125,11 @@ export function RecommendationDetailPanel({
           </p>
           <div className="rounded-lg bg-[var(--color-surface-muted)] p-3 leading-relaxed text-[var(--color-text)]">
             <p className="font-medium text-[var(--color-text-muted)]">Lý do &amp; Bằng chứng AI</p>
-            <p className="mt-1">{item.rationale}</p>
+            <p className="mt-1">{formatRationaleDisplay(item.rationale)}</p>
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--color-border)] pt-2 text-[11px] text-[var(--color-text-muted)]">
               {item.ai_model && <span>Mô hình: {item.ai_model}</span>}
-              {item.created_at && <span>Phân tích: {item.created_at}</span>}
-              {item.resolved_at && <span>Hoàn tất: {item.resolved_at}</span>}
+              {item.created_at && <span>Phân tích: {formatFinOpsTimestamp(item.created_at)}</span>}
+              {item.resolved_at && <span>Hoàn tất: {formatFinOpsTimestamp(item.resolved_at)}</span>}
             </div>
           </div>
 
