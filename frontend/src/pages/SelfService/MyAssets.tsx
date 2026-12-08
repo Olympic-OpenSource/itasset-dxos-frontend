@@ -426,7 +426,11 @@ export function MyAssets() {
                         <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[var(--color-text-secondary)]">
                           <TtlCell
                             expiresAt={typeof expiresAt === 'string' ? expiresAt : undefined}
-                            canRenew={Boolean(readSandboxShape(asset.specs))}
+                            canRenew={
+                              Boolean(readSandboxShape(asset.specs)) &&
+                              asset.status !== 'REVOKED' &&
+                              asset.status !== 'ORPHANED'
+                            }
                             onRenew={() => setRenewAsset(asset)}
                           />
                         </td>
@@ -596,7 +600,13 @@ function RenewDialog({
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-[var(--color-text-muted)]">Chi phí dự kiến</dt>
-            <dd>{quote?.available ? `${quote.estimated_period_cost} ${quote.currency}` : 'Đang tính...'}</dd>
+            <dd>
+              {quote?.available
+                ? `${quote.estimated_period_cost} ${quote.currency}`
+                : quoteError
+                  ? 'Không khả dụng'
+                  : 'Đang tính...'}
+            </dd>
           </div>
         </dl>
         <label className="mt-3 block text-xs font-medium text-[var(--color-text)]" htmlFor="renew-ttl">
