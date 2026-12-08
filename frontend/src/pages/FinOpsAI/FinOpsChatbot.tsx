@@ -298,7 +298,7 @@ export function FinOpsChatbot({
   return (
     <section
       aria-label="FinOps Assistant"
-      className="flex h-full min-h-[420px] flex-col bg-[var(--color-surface)]"
+      className="flex h-full min-h-0 flex-1 flex-col bg-[var(--color-surface)]"
     >
       {/* Header */}
       <header className="flex shrink-0 items-center gap-3 border-b border-[var(--color-border)] px-4 py-3">
