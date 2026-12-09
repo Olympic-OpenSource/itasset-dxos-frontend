@@ -15,7 +15,7 @@ export function MainLayout() {
   const visibleItems = NAVIGATION_ITEMS.filter((item) => hasAnyRole(roles, item.allowedRoles));
 
   return (
-    <div className="flex min-h-screen w-full overflow-x-hidden bg-[var(--color-bg)]">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-[var(--color-bg)]">
       <Sidebar
         collapsed={sidebarCollapsed}
         mobileOpen={mobileMenuOpen}

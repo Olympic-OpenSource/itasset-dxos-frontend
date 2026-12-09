@@ -42,7 +42,7 @@ export const appRouter = createBrowserRouter([
       {
         path: 'analytics',
         element: (
-          <ProtectedRoute allowedRoles={['FinOps']}>
+          <ProtectedRoute allowedRoles={['FinOps', 'IT_Admin']}>
             <AnalyticsPage />
           </ProtectedRoute>
         ),

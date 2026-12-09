@@ -17,7 +17,7 @@ import { hasAnyRole } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
 
 export function StaffOffboard() {
-  const { roles } = useAuth();
+  const { roles, user } = useAuth();
   const canOffboard = hasAnyRole(roles, ['IT_Admin']);
 
   const [employees, setEmployees] = useState<EmployeeItem[]>([]);
@@ -240,6 +240,10 @@ export function StaffOffboard() {
                 {filteredEmployees.map((emp) => {
                   const isOffboarded =
                     emp.is_active === false || emp.status?.toLowerCase() === 'offboarded';
+                  const isSelf = Boolean(
+                    (user?.username && emp.username && emp.username === user.username) ||
+                      (user?.email && emp.email && emp.email.toLowerCase() === user.email.toLowerCase()),
+                  );
                   return (
                     <tr key={emp.id} className="hover:bg-[var(--color-surface-muted)]/40">
                       <td className="py-3.5 pr-4">
@@ -277,7 +281,7 @@ export function StaffOffboard() {
                             Chi tiết
                           </button>
 
-                          {canOffboard && !isOffboarded && (
+                          {canOffboard && !isOffboarded && !isSelf && (
                             <button
                               type="button"
                               onClick={() => {
@@ -341,7 +345,10 @@ export function StaffOffboard() {
               <div className="flex justify-between">
                 <dt className="text-[var(--color-text-muted)]">Trạng thái</dt>
                 <dd className="font-semibold text-[var(--color-text)]">
-                  {detailTarget.is_active === false ? 'Offboarded' : detailTarget.status || 'Active'}
+                  {detailTarget.is_active === false ||
+                  detailTarget.status?.toLowerCase() === 'offboarded'
+                    ? 'Offboarded'
+                    : detailTarget.status || 'Active'}
                 </dd>
               </div>
             </dl>

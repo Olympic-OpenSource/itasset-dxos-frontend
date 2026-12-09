@@ -308,11 +308,17 @@ export function FinOpsDashboard({
             )}
             <button
               type="button"
+              disabled={!filteredItems.some((item) => item.status.toUpperCase() === 'OPEN')}
+              title={
+                filteredItems.some((item) => item.status.toUpperCase() === 'OPEN')
+                  ? 'Xuất danh sách khuyến nghị đang mở (OPEN) ra file CSV'
+                  : 'Không có khuyến nghị OPEN nào để xuất CSV'
+              }
               onClick={() => {
                 const openItems = filteredItems.filter((item) => item.status.toUpperCase() === 'OPEN');
                 downloadTextFile(finopsExportFilename(), buildRecommendationsCsv(openItems));
               }}
-              className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
+              className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
               Xuất CSV

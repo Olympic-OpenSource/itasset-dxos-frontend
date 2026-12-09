@@ -42,7 +42,7 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
     label: 'Phân tích Chi phí',
     subtitle: 'FinOps Analytics',
     path: '/analytics',
-    allowedRoles: ['FinOps'],
+    allowedRoles: ['FinOps', 'IT_Admin'],
   },
   {
     id: 'finops-ai',

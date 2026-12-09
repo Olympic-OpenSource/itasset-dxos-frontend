@@ -44,7 +44,7 @@ export function Sidebar({
   onToggleCollapse,
   onCloseMobile,
 }: SidebarProps) {
-  const sidebarContent = (
+  const renderSidebarContent = (isCollapsed: boolean) => (
     <div className="flex h-full flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)]">
       {/* Brand header */}
       <div className="flex h-16 items-center justify-between border-b border-[var(--color-border)] px-4">
@@ -54,7 +54,7 @@ export function Sidebar({
             alt="ITAsset DX-OS Logo"
             className="h-9 w-9 shrink-0 rounded-lg object-contain"
           />
-          {!collapsed && (
+          {!isCollapsed && (
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-[var(--color-text)]">
                 ITAsset DX-OS
@@ -70,9 +70,9 @@ export function Sidebar({
           type="button"
           onClick={onToggleCollapse}
           className="hidden rounded-md p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)] lg:inline-flex"
-          aria-label={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+          aria-label={isCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
         >
-          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         </button>
 
         <button
@@ -86,7 +86,7 @@ export function Sidebar({
       </div>
 
       {/* User info */}
-      {!collapsed && user && (
+      {!isCollapsed && user && (
         <div className="border-b border-[var(--color-border)] px-4 py-3.5">
           <p className="truncate text-sm font-semibold text-[var(--color-text)]">{user.fullName}</p>
           <p className="truncate text-xs text-[var(--color-text-muted)]">@{user.username}</p>
@@ -102,7 +102,7 @@ export function Sidebar({
 
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Điều hướng H-P-D-I">
-        {!collapsed && (
+        {!isCollapsed && (
           <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
             Không gian H-P-D-I
           </p>
@@ -116,7 +116,7 @@ export function Sidebar({
               to={item.path}
               end={item.path === '/'}
               onClick={onCloseMobile}
-              title={collapsed ? `${item.code !== 'HOME' ? `[${item.code}] ` : ''}${item.label}` : undefined}
+              title={isCollapsed ? `${item.code !== 'HOME' ? `[${item.code}] ` : ''}${item.label}` : undefined}
               className={({ isActive }) =>
                 `group flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${
                   isActive
@@ -126,7 +126,7 @@ export function Sidebar({
               }
             >
               <Icon className="h-5 w-5 shrink-0" />
-              {!collapsed && (
+              {!isCollapsed && (
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     {item.code !== 'HOME' && (
@@ -153,14 +153,14 @@ export function Sidebar({
             isAuthenticated
               ? 'bg-[var(--color-success-soft)] text-[var(--color-success)]'
               : 'bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]'
-          } ${collapsed ? 'justify-center' : ''}`}
+          } ${isCollapsed ? 'justify-center' : ''}`}
         >
           <span
             className={`h-2 w-2 shrink-0 rounded-full ${
               isAuthenticated ? 'bg-[var(--color-success)]' : 'bg-[var(--color-text-muted)]'
             }`}
           />
-          {!collapsed && (
+          {!isCollapsed && (
             <div className="min-w-0">
               <p className="truncate font-semibold">
                 {isAuthenticated ? 'SSO Đã xác thực' : 'Chưa xác thực'}
@@ -188,7 +188,7 @@ export function Sidebar({
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {sidebarContent}
+        {renderSidebarContent(false)}
       </aside>
 
       <aside
@@ -196,7 +196,7 @@ export function Sidebar({
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
-        {sidebarContent}
+        {renderSidebarContent(collapsed)}
       </aside>
     </>
   );

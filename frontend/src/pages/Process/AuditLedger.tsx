@@ -228,6 +228,14 @@ export function AuditLedger() {
               Không thể tải sổ cái kiểm toán {error.status ? `(HTTP ${error.status})` : ''}
             </p>
             <p className="mt-1 text-xs">{error.message}</p>
+            <button
+              type="button"
+              onClick={() => void loadAuditTrail()}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-medium text-[var(--color-danger)] hover:bg-red-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Thử lại
+            </button>
           </div>
         )}
 
@@ -294,7 +302,7 @@ export function AuditLedger() {
           aria-labelledby="audit-detail-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-xl rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-lg">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-lg">
             <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-3">
               <h3 id="audit-detail-title" className="text-base font-semibold text-[var(--color-text)]">
                 Chi tiết sự kiện kiểm toán

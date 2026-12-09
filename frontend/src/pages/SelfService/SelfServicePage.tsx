@@ -100,7 +100,7 @@ export function SelfServicePage() {
         }
       />
 
-      <MyAssets />
+      <MyAssets onRenewCreated={() => void loadRequests()} />
 
       {/* Request History */}
       <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-xs">
