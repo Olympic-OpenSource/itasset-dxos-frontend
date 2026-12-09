@@ -4,6 +4,12 @@
 
 Tất cả các thay đổi đáng chú ý của kho lưu trữ **`itasset-dxos-frontend`** (Lớp 2 — Cổng Web H-P-D-I, Metabase BI & Bot phê duyệt chat trong hệ sinh thái **ITAsset & FinOps DX-OS — OLP PMNM 2026**) được ghi nhận theo chuẩn [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-09
+
+### Fixed & Polished (PR #37)
+- **Giao diện & RBAC:** Tinh chỉnh phân quyền trang Home/Analytics theo vai trò, cố định thanh tiêu đề (sticky header), bảo vệ chống tự offboard chính mình (`StaffOffboard`), bổ sung tên người gửi thay cho UUID thô ở Trung tâm Phê duyệt.
+- **Trải nghiệm FinOps AI & Gia hạn:** Sửa cuộn chuột mượt cho hộp thoại FinOps Chatbot, Việt hóa toàn bộ lý do khuyến nghị & regex trích dẫn RAG, bổ sung rào chắn kiểm tra điều kiện gia hạn (`MyAssets`), và đồng bộ chuẩn kiểm thử (**105/105** Vitest PASS, `tsc --noEmit` 0 lỗi, `oxlint` 0 errors, **84/84** tệp SPDX Apache-2.0).
+
 ## [1.1.0] - 2026-12-08
 
 ### Added & Changed
